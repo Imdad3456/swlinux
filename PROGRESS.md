@@ -1,27 +1,20 @@
-# >>> MORNING SUMMARY (2026-12-05, overnight run) <<<
+# >>> STATUS: READY TO TEST (2026-12-05) <<<
 
-**State of your install:** main SOLIDWORKS now runs on the pinned runtime `wine-11.23-sw1` (no DLL swaps/bind mounts).
-Validated on it: core API suite 11/11, feature suite 7/7 (+3 by-design skips), add-ins 10/10 (load-once), `swlinux verify` clean.
-Rollback if anything feels off: `./swlinux runtime system` + `./swlinux backup restore 20261205-025646-pre-pinned-runtime`
-(original pre-overnight state: `20261205-014654-original-working`).
+**Your install:** SOLIDWORKS runs on the pinned runtime `wine-11.23-sw3` (Wine 11.23 + staging + 7 patches + glibc-2.35 shim).
+Validated: core API suite 11/11, features 7/7 (+3 by-design skips), add-ins 11/11 (load-once), `swlinux verify` clean.
+Performance vs. original setup: cold start 29 → 21 s, first part open 14.6 → 8.6 s, first assembly 10.2 → 6.1 s.
+Release `dist/solidworks-linux-0.9.0.tar.gz` (sha256 b34b7794…) rebuilt; installer integration test from the unpacked
+release 18/18; release self-installed (`~/.local/bin/swlinux`, menu entries point at `app/current`).
 
-**New:** `swlinux` CLI (check/deps/install/verify/repair/runtime/settings/backup/diagnose/uninstall), `swlinux-gui` (zenity
-installer + control panel, menu entry "SOLIDWORKS Linux Setup"), single-instance file opening, benchmark + test suites,
-docs (INSTALL, TROUBLESHOOTING, COMPATIBILITY, LIMITATIONS, BENCHMARK), release packaging script, LICENSE.
+**Rollback:** `swlinux runtime use wine-11.23-sw2` (or `sw1`), `swlinux backup restore 20261205-…-pre-sw3`,
+original pre-overnight state: `20261205-014654-original-working`, `swlinux backup list` shows all.
 
-**Found/fixed:** patch 0006 (Wine windowscodecs caching) → first part open 13.7 → 7.8 s, first assembly 10.0 → 6.0 s
-(validated on the clone only; not yet in the installed runtime). Add-in load/unload toggling is the main instability
-trigger (documented). ntsync / ngen / vsync-off: no gain.
+**Needs you (GUI/manual):** eDrawings/Visualize appearance; double-click a .sldprt in the file manager while SOLIDWORKS
+runs (should open in the same window); paste Linux→SOLIDWORKS clipboard; general modeling; restore ptrace hardening
+`sudo sysctl kernel.yama.ptrace_scope=1`; move this project out of the session scratch folder.
 
-**Unfinished (next steps):**
-1. Runtime `sw2` build was started (patch 0006 + glibc-2.3x target via -std=gnu17 + bundled Gecko + stripped PE);
-   check `~/.local/share/solidworks-wine/src/runtime/build-wine-11.23-sw2.log`, then validate on the clone
-   (`SW_PREFIX=…/prefix-rt SW_RUNTIME=…/runtimes/wine-11.23-sw2 tests/swtest/run.sh`) before `swlinux runtime use wine-11.23-sw2`.
-2. Isolated installer integration test (fresh SW_HOME: runtime install → prefix → verify → backup/restore → uninstall --purge).
-3. `scripts/make-release.sh` to produce the release tarball (after sw2 is validated).
-4. Desktop checks needing you: eDrawings/Visualize look, file-manager double-click into a running SOLIDWORKS, HiDPI.
-5. Restore ptrace hardening: `sudo sysctl kernel.yama.ptrace_scope=1`.
-6. The project lives in a session-scratch folder — move it somewhere permanent (ask me) before deleting this session.
+**Known open:** image export (PNG/JPG) garbled; intermittent freeze in sldanimateu (Motion) on window switching;
+weldment structural member + Simulation solve not verified via API; Electrical not installed (needs SQL Server).
 
 # Progress log
 
