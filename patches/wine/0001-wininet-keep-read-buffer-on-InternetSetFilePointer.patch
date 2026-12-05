@@ -1,27 +1,30 @@
-Subject: [PATCH] wininet: Keep buffered data on InternetSetFilePointer inside the read window.
+Subject: [PATCH] wininet: Keep buffered content on InternetSetFilePointer inside the read window.
 
-HTTPREQ_SetFilePointer discarded read_buf on every seek, including a seek to the
-current position. Without a cache file those bytes cannot be re-read, so the next
-InternetReadFile returns 0 bytes. SOLIDWORKS Installation Manager 2026 hits this
-during the serial entitlement check ("Could not connect to the SOLIDWORKS server").
+HTTPREQ_SetFilePointer discarded read_buf on every seek. After HttpSendRequest the
+body bytes received together with the headers sit in read_buf; without a cache file
+(e.g. "Cache-Control: no-store") they cannot be read again, so the next
+InternetReadFile returns 0 bytes. SOLIDWORKS Installation Manager 2026 calls
+InternetSetFilePointer(req, 0, NULL, FILE_BEGIN, 0) before reading its Connect.aspx
+reply and reports "Could not connect to the SOLIDWORKS server".
 
 diff --git a/dlls/wininet/http.c b/dlls/wininet/http.c
-index 5f3a586..7a027f4 100644
+index 5f3a586..40aad7b 100644
 --- a/dlls/wininet/http.c
 +++ b/dlls/wininet/http.c
-@@ -3271,8 +3271,20 @@ static DWORD HTTPREQ_SetFilePointer(object_header_t *hdr, LONG lDistanceToMove,
+@@ -3271,8 +3271,21 @@ static DWORD HTTPREQ_SetFilePointer(object_header_t *hdr, LONG lDistanceToMove,
      }
  
      if(err == ERROR_SUCCESS) {
-+        /* read_buf holds bytes [content_pos - read_pos, content_pos + read_size) of the
-+         * content. They were already pulled off the connection, and without a cache file
-+         * they can't be read again, so keep them when the new position is inside that
-+         * window (e.g. a no-op seek to the current position). */
-+        ULONGLONG buf_start = req->content_pos - req->read_pos;
++        /* read_buf[read_pos] is content byte content_pos. Content bytes already pulled off
++         * the connection are still in read_buf from buf_start to buf_end (bytes before
++         * that may be response headers). Without a cache file they can't be read again,
++         * so keep them when seeking inside that window, e.g. rewinding to 0 right after
++         * HttpSendRequest. */
++        ULONGLONG buf_start = req->content_pos - min(req->read_pos, req->content_pos);
 +        ULONGLONG buf_end = req->content_pos + req->read_size;
 +
 +        if(res >= buf_start && res <= buf_end) {
-+            req->read_pos = res - buf_start;
++            req->read_pos = req->read_pos + (LONGLONG)(res - req->content_pos);
 +            req->read_size = buf_end - res;
 +        }else {
 +            req->read_pos = req->read_size = 0;

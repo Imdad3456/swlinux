@@ -61,3 +61,16 @@ Rules: never write serials, e-mails or tokens here or in committed logs. Each en
   `AppDefaults\{sldIM,sldBgDwld,startswinstall,startswinstallhelper}.exe\DllOverrides wininet=native,builtin`.
 - Verified with +loaddll: `C:\swdist\...\sldim\wininet.dll ... native`. System Wine untouched.
 - Pending: user retest of serial check.
+
+## 2026-12-04 — Session 1d: wininet patch v2 (verified)
+
+- User: **patch v1 did not fix it** — same "Could not connect" error.
+- Captured `WINEDEBUG=+wininet,+winhttp` trace, redacted with `scripts/redact-log.py` (serials, cookies, auth, e-mails) before reading.
+- Exact sequence in sldIM (thread 04c0): `GET http://im.solidworks.com/2026/Connect.aspx?Release=20260-40502-1100-100...`
+  HTTP/1.0 → `200 OK`, `Content-Length: 212`, `Cache-Control: no-store` → `InternetSetFilePointer(req, 0, NULL, FILE_BEGIN)` →
+  `InternetReadFile` returns **0 bytes**.
+- Why v1 failed: read_buf holds headers + body; `read_pos` points past the headers while `content_pos == 0`,
+  so `content_pos - read_pos` underflowed and v1 fell back to discarding the buffer.
+- v2: window start = `content_pos - min(read_pos, content_pos)`; new `read_pos` = old read_pos + (res - content_pos).
+- **Verified locally** with `tests/run-seek-test.sh` (mingw test client replaying sldIM's calls against a local
+  server that mimics the reply): builtin `read=0`, patched `read=212`.
