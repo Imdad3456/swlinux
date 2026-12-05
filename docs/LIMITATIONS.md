@@ -10,8 +10,11 @@ Ordered by impact on everyday use. Each entry says what is known, what is not, a
    *Workaround:* load only the add-ins you use at startup (CAM, Visualize, Costing, TolAnalyst are off by default).
    If it freezes: `swlinux diagnose` (and `scripts/capture-freeze.sh` with ptrace allowed), then
    `~/.local/share/solidworks-wine/bin/sw-env.sh wineserver -k` (unsaved work is lost).
-2. **First SOLIDWORKS session after a runtime switch** crashed once while loading many add-ins via the API; the next
-   session passed 21/21. Treat the first start after `swlinux runtime use` as a warm-up.
+2. **Loading/unloading add-ins repeatedly in one session** (API LoadAddIn/UnloadAddIn toggling, as the old test suite
+   did) has crashed or frozen SOLIDWORKS several times (Toolbox Library load → RPC server gone; MotionManager loop).
+   Seen on both the legacy setup and the pinned runtime, most often in the first session after a prefix update.
+   Loading each add-in once (Tools > Add-Ins, or the startup list) has been stable. *Advice:* choose add-ins once,
+   restart SOLIDWORKS rather than toggling many add-ins on and off.
 3. **Image export** (File > Save As .png/.jpg/.tif): screen capture produces a dithered, 3× tiled image; print capture
    produces an empty file. The on-screen view is correct. *Workaround:* screenshot the window (Spectacle, Print).
 4. **Enhanced graphics performance** (Tools > Options > Performance) must stay off — viewport turns black

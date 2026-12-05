@@ -20,7 +20,7 @@ if ! pgrep -f 'SOLIDWORKS Corp.SOLIDWORKS.SLDWORKS.exe' >/dev/null; then
 fi
 
 LOG="$HERE/logs/swtest-$(date +%Y%m%d-%H%M%S).txt"
-WINEDEBUG=-all timeout 900 "$W" wine 'C:\swtests\swtest.exe' 2>/dev/null | tr -d '\r' | tee "$LOG"
+WINEDEBUG=-all timeout 900 "$W" wine 'C:\swtests\swtest.exe' "$@" 2>/dev/null | tr -d '\r' | tee "$LOG"
 rc=${PIPESTATUS[0]}
 
 # Viewport image: fail if (almost) uniform, e.g. a black 3D view

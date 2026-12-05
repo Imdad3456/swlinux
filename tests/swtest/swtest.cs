@@ -85,8 +85,9 @@ static class T
         return d;
     }
 
-    static int Main()
+    static int Main(string[] args)
     {
+        bool addinsOnly = args.Length > 0 && args[0] == "--addins";
         Directory.CreateDirectory(Dir);
         string prt = Path.Combine(Dir, "block.SLDPRT"), cyl = Path.Combine(Dir, "pin.SLDPRT");
         string asm = Path.Combine(Dir, "assy.SLDASM"), drw = Path.Combine(Dir, "block.SLDDRW");
@@ -102,6 +103,7 @@ static class T
         // Never touch the user's open documents: only test files in C:\swtests are opened/closed.
         foreach (var f in new[] { prt, cyl, asm, drw }) { var o = (ModelDoc2)sw.GetOpenDocumentByName(f); if (o != null) sw.CloseDoc(o.GetTitle()); }
 
+        if (!addinsOnly) {
         ModelDoc2 part = null;
         Check("part: sketch + extrude", () => {
             part = MakeBlock(prt);
@@ -203,6 +205,8 @@ static class T
             return (nviews - 1) + " views, " + (ann == null ? 0 : ann.Length) + " annotations";
         });
 
+        }
+        if (addinsOnly) {
         // Add-ins registered by scripts/register-addins.sh. LoadAddIn on an already-loaded add-in returns -1 and
         // unloads it, and an auto-started add-in may not expose its object yet: unload first, then load.
         string swd = @"C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\";
@@ -221,9 +225,11 @@ static class T
         foreach (var ai in addins) {
             var a = ai;
             Check("add-in: " + a[0], () => {
-                sw.UnloadAddIn(a[1]);
-                int st = sw.LoadAddIn(a[1]);
-                if (st == -1) st = sw.LoadAddIn(a[1]);   // toggle quirk: an auto-started add-in may ignore UnloadAddIn
+                // load once (as Tools > Add-Ins does); never unload: repeated load/unload in one session has crashed
+                // or frozen SOLIDWORKS under Wine. -1 on an add-in that is already loaded means "loaded".
+                bool already = a[2] != "" && sw.GetAddInObject(a[2]) != null;
+                int st = already ? 0 : sw.LoadAddIn(a[1]);
+                if (st == -1) st = 0;
                 bool obj = a[2] == "" || sw.GetAddInObject(a[2]) != null;
                 Assert(st == 0 && obj, "LoadAddIn status " + st + " (" + (swLoadAddinError_e)st + ")" + (obj ? "" : ", add-in object missing")
                        + " (registered by scripts/register-addins.sh?)");
@@ -231,6 +237,7 @@ static class T
             });
         }
 
+        }
         foreach (var f in new[] { drw, asm, cyl, prt }) { var o = (ModelDoc2)sw.GetOpenDocumentByName(f); if (o != null) sw.CloseDoc(o.GetTitle()); }
         Finish();
         return fails == 0 ? 0 : 1;

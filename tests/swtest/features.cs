@@ -98,14 +98,14 @@ static class F
         string step = Path.Combine(Dir, "block.STEP");
         Check("export: STEP, IGES, Parasolid, STL", () => {
             var d = Block(); var sizes = new List<string>();
-            foreach (var ext in new[] { "STEP", "IGS", "x_t", "STL" }) { var f = Path.Combine(Dir, "block." + ext); Save(d, f); sizes.Add(ext + " " + new FileInfo(f).Length / 1024 + "K"); }
-            Save(d, Path.Combine(Dir, "block.SLDPRT")); Close(d); return string.Join(", ", sizes);
+            foreach (var ext in new[] { "STEP", "IGS", "x_t", "STL" }) { var f = Path.Combine(Dir, "fblock." + ext); Save(d, f); sizes.Add(ext + " " + new FileInfo(f).Length / 1024 + "K"); }
+            Save(d, Path.Combine(Dir, "fblock.SLDPRT")); Close(d); return string.Join(", ", sizes);
         });
 
         Check("import: STEP, IGES, Parasolid", () => {
             var res = new List<string>();
             foreach (var ext in new[] { "STEP", "IGS", "x_t" }) {
-                int e = 0; var d = (ModelDoc2)sw.LoadFile4(Path.Combine(Dir, "block." + ext), "r", null, ref e);
+                int e = 0; var d = (ModelDoc2)sw.LoadFile4(Path.Combine(Dir, "fblock." + ext), "r", null, ref e);
                 A(d != null, ext + " import failed err=" + e);
                 double v = Vol(d); A(Math.Abs(v - 3e-5) < 1e-7, ext + " volume " + v);
                 res.Add(ext + " ok"); Close(d);
@@ -114,11 +114,11 @@ static class F
         });
 
         Check("drawing export: PDF + DXF", () => {
-            int oe = 0, ow = 0; var part = (ModelDoc2)sw.OpenDoc6(Path.Combine(Dir, "block.SLDPRT"), 1, 1, "", ref oe, ref ow); A(part != null, "open part err=" + oe);
+            int oe = 0, ow = 0; var part = (ModelDoc2)sw.OpenDoc6(Path.Combine(Dir, "fblock.SLDPRT"), 1, 1, "", ref oe, ref ow); A(part != null, "open part err=" + oe);
             var d = (ModelDoc2)sw.NewDocument(sw.GetUserPreferenceStringValue((int)swUserPreferenceStringValue_e.swDefaultTemplateDrawing), (int)swDwgPaperSizes_e.swDwgPaperA3size, 0, 0);
-            A(((DrawingDoc)d).Create3rdAngleViews2(Path.Combine(Dir, "block.SLDPRT")), "Create3rdAngleViews2 false");
+            A(((DrawingDoc)d).Create3rdAngleViews2(Path.Combine(Dir, "fblock.SLDPRT")), "Create3rdAngleViews2 false");
             var sizes = new List<string>();
-            foreach (var ext in new[] { "PDF", "DXF" }) { var f = Path.Combine(Dir, "block-drw." + ext); Save(d, f); sizes.Add(ext + " " + new FileInfo(f).Length / 1024 + "K"); }
+            foreach (var ext in new[] { "PDF", "DXF" }) { var f = Path.Combine(Dir, "fblock-drw." + ext); Save(d, f); sizes.Add(ext + " " + new FileInfo(f).Length / 1024 + "K"); }
             Close(d); Close(part); return string.Join(", ", sizes);
         });
 
