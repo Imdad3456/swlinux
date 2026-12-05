@@ -43,3 +43,15 @@ for c in '{CCAC6208-0E19-6455-2022-2026CEB541FA}' '{8fc35696-5c94-4093-ab24-7764
   "$W" wine reg add "HKCU\\Software\\SolidWorks\\AddInsStartup\\$c" /ve /t REG_DWORD /d 0 /f >/dev/null
 done
 echo "startup add-ins: CAM, Visualize, Costing, TolAnalyst set to off (Tools > Add-Ins to enable)"
+
+# Network services that listen on all interfaces under Wine and are not needed for local work:
+#  - Flow Simulation Remote Solver (ports 8034/30950 range): lets other computers run solver jobs here, no
+#    authentication by design. Local Flow calculations do not use it.
+#  - Visualize Queue Server (port 8034): batch "Send to Queue" rendering only; normal rendering does not use it.
+# Set to manual start. Re-enable with: wine reg add <key> /v Start /t REG_DWORD /d 2 /f
+for svc in RemoteSolverDispatcher SWVisualize2026.Queue.Server; do
+  if "$W" wine reg query "HKLM\\System\\CurrentControlSet\\Services\\$svc" /v Start >/dev/null 2>&1 </dev/null; then
+    "$W" wine reg add "HKLM\\System\\CurrentControlSet\\Services\\$svc" /v Start /t REG_DWORD /d 3 /f >/dev/null </dev/null
+    echo "service $svc: manual start (no network listener)"
+  fi
+done

@@ -140,3 +140,14 @@ Earlier patches 0001–0006 and staging 0001 are described in README.md.
 - Smeared shadow in the viewport: only with View > Display > *Shadows In Shaded Mode*; gone when off,
   *Ambient Occlusion* renders fine. No GL errors in the log. Workaround: shadows off, AO on. Root cause (shadow
   map precision / blur pass on Mesa radeonsi) needs an apitrace capture - not done.
+
+## Update 2026-12-05 night (Claude)
+- **Patch 0011** (win32u): memory-DC OpenGL readback assumed 32 bpp and inherited the app's pixel-store state;
+  SOLIDWORKS image export (PNG/JPG) and file preview thumbnails use 24 bpp memory DCs -> sheared/repeated images.
+  Fixed and verified on the clone (`tests/camcrash/export.cs`, `docs/export-after-0011.png`). Test runtime
+  `wine-11.23-sw6test` = sw5test + win32u with 0011. Not yet on the main install.
+- **Session reaper** (`scripts/session-reaper.sh`, installed as `bin/session-reaper`, started by the launcher after
+  SOLIDWORKS exits): ends the Wine session with `wineboot --shutdown` once no application ran for 90 s
+  (`SW_SESSION_GRACE`). Installed on the main install. Tested on the clone.
+- **Network**: Flow Remote Solver (`RemoteSolverDispatcher`) and Visualize Queue Server set to manual start on main +
+  clone (`register-addins.sh` for new installs). A fresh session now has no listening TCP ports.
