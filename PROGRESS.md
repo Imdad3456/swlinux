@@ -112,3 +112,18 @@ Rules: never write serials, e-mails or tokens here or in committed logs. Each en
   `AppDefaults\SLDWORKS.exe\DllOverrides comctl32=native,builtin`. Verified +loaddll: SLDWORKS gets native, others builtin.
 - Relaunch: alive > 75 s, no access violation.
 - Lesson: never run redact-log.py over binary files (it corrupted the .dmp).
+- **User: SOLIDWORKS running, modeling a part.** 3D view is hardware-accelerated: SLDWORKS.exe maps
+  libgallium-26.3.1 + libdrm_amdgpu (radeonsi), 163 /dev/dri fds; ~2 GB RSS.
+- Launcher: `scripts/install-launcher.sh` → `~/.local/share/solidworks-wine/bin/{solidworks,sw-env.sh}`, menu + Desktop
+  entry, MIME types + default app for .sldprt/.sldasm/.slddrw. winemenubuilder's plain-wine entries moved to
+  `~/.local/share/solidworks-wine/winemenubuilder-backup/`; winemenubuilder disabled in sw-env.sh.
+- `install.sh` stage runner + README. **Not yet tested end-to-end on a fresh prefix.**
+
+### Test checklist (pending user)
+- [ ] Sketch, extrude, fillet; PropertyManager OK (green check) works; numeric input boxes
+- [ ] Save .SLDPRT, close, reopen (File > Open dialog and double-click from Dolphin)
+- [ ] Assembly with 2 parts + mates
+- [ ] Drawing from the part, dimensions, save .SLDDRW
+- [ ] Rotate/zoom smoothness, no black viewport; check Tools > Options > Performance
+- [ ] Simulation add-in loads
+- [ ] Restart SOLIDWORKS (license persists, no reactivation)
