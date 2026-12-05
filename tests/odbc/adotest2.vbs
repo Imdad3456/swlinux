@@ -90,6 +90,22 @@ c.CommitTrans
 Set r = c.Execute("SELECT count(*) AS n FROM tools")
 Check "CommitTrans", r.Fields("n").Value = 4, r.Fields("n").Value & " rows"
 
+' Cursor/lock combinations: ADO asks the provider for specific rowset properties and frees them on Close
+For Each ct In Array(0, 1, 2, 3)
+  For Each lt In Array(1, 2, 3, 4)
+    For Each loc In Array(2, 3)
+      Set r = CreateObject("ADODB.Recordset")
+      r.CursorLocation = loc
+      r.Open "SELECT id, name FROM tools", c, ct, lt, 1
+      n = 0 : Do While Not r.EOF : n = n + 1 : r.MoveNext : If Err.Number <> 0 Or n > 100 Then Exit Do
+      Loop
+      r.Close
+      Check "cursor " & ct & "/lock " & lt & "/loc " & loc & " open-read-close", n = 4, n & " rows"
+      Set r = Nothing
+    Next
+  Next
+Next
+
 c.Close
 WScript.Echo "== " & fails & " failed"
 WScript.Quit fails

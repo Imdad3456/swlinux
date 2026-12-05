@@ -1,8 +1,11 @@
 From: swlinux
-Subject: [PATCH] msdasql: implement IOpenRowset::OpenRowset, accessors and row fetching
+Subject: [PATCH] msdasql: implement IOpenRowset::OpenRowset, accessors and row fetching; fix property and statement handling
 
 SOLIDWORKS CAM reads its technology database through ADO -> MSDASQL -> SQLite ODBC.
-Rows are cached as VARIANTs and converted with the OLE DB conversion library.
+- rows are cached as VARIANTs and converted with the OLE DB conversion library
+- ICommandProperties::GetProperties with property IDs: wrong indices and uninitialized
+  values (VariantClear on garbage in the consumer)
+- failed and non-row statements were never freed; the driver crashed on disconnect
 ---
 --- a/dlls/msdasql/session.c
 +++ b/dlls/msdasql/session.c
@@ -14,7 +17,7 @@ Rows are cached as VARIANTs and converted with the OLE DB conversion library.
  #include "wine/debug.h"
  
  #include "msdasql.h"
-@@ -481,10 +482,54 @@
+@@ -481,10 +482,61 @@
              DBID *index, REFIID riid, ULONG count, DBPROPSET propertysets[], IUnknown **rowset)
  {
      struct msdasql_session *session = impl_from_IOpenRowset( iface );
@@ -38,6 +41,13 @@ Rows are cached as VARIANTs and converted with the OLE DB conversion library.
 +        return DB_E_NOTABLE;
 +    }
 +    TRACE("table %s\n", debugstr_w(table->uName.pwszName));
++
++    /* ADO first tries every source string as a table name: SQL statements are not tables */
++    {
++        const WCHAR *n = table->uName.pwszName;
++        if (n[0] != '[' && n[0] != '"' && n[0] != '`' && wcspbrk(n, L" \t\r\n(;,=*'"))
++            return DB_E_NOTABLE;
++    }
 +
 +    len = wcslen(table->uName.pwszName);
 +    if (!(sql = malloc((len + 32) * sizeof(WCHAR)))) return E_OUTOFMEMORY;
@@ -71,7 +81,7 @@ Rows are cached as VARIANTs and converted with the OLE DB conversion library.
  }
  
  static const IOpenRowsetVtbl openrowsetVtbl =
-@@ -722,8 +767,199 @@
+@@ -722,8 +774,199 @@
      IUnknown *caller;
      LONG refs;
      SQLHSTMT hstmt;
@@ -271,7 +281,7 @@ Rows are cached as VARIANTs and converted with the OLE DB conversion library.
  static inline struct msdasql_rowset *impl_from_IRowset( IRowset *iface )
  {
      return CONTAINING_RECORD( iface, struct msdasql_rowset, IRowset_iface );
-@@ -820,6 +1056,18 @@
+@@ -820,6 +1063,18 @@
      {
          TRACE( "destroying %p\n", rowset );
  
@@ -290,7 +300,7 @@ Rows are cached as VARIANTs and converted with the OLE DB conversion library.
          SQLFreeHandle(SQL_HANDLE_STMT, rowset->hstmt);
  
          if (rowset->caller)
-@@ -830,43 +1078,196 @@
+@@ -830,43 +1085,196 @@
      return refs;
  }
  
@@ -498,7 +508,7 @@ Rows are cached as VARIANTs and converted with the OLE DB conversion library.
  }
  
  static const struct IRowsetVtbl msdasql_rowset_vtbl =
-@@ -1108,8 +1509,33 @@
+@@ -1108,8 +1516,33 @@
          const DBID *dbids, DBORDINAL *columns)
  {
      struct msdasql_rowset *rowset = rowset_impl_from_IColumnsInfo( iface );
@@ -534,7 +544,7 @@ Rows are cached as VARIANTs and converted with the OLE DB conversion library.
  }
  
  static struct IColumnsInfoVtbl rowset_columninfo_vtbll =
-@@ -1142,8 +1568,15 @@
+@@ -1142,8 +1575,15 @@
  static HRESULT WINAPI rowset_accessor_AddRefAccessor(IAccessor *iface, HACCESSOR accessor, DBREFCOUNT *count)
  {
      struct msdasql_rowset *rowset = impl_from_IAccessor( iface );
@@ -552,7 +562,7 @@ Rows are cached as VARIANTs and converted with the OLE DB conversion library.
  }
  
  static HRESULT WINAPI rowset_accessor_CreateAccessor(IAccessor *iface, DBACCESSORFLAGS flags,
-@@ -1151,23 +1584,75 @@
+@@ -1151,23 +1591,75 @@
          DBBINDSTATUS status[])
  {
      struct msdasql_rowset *rowset = impl_from_IAccessor( iface );
@@ -634,7 +644,21 @@ Rows are cached as VARIANTs and converted with the OLE DB conversion library.
  }
  
  struct IAccessorVtbl accessor_vtbl =
-@@ -1282,6 +1767,14 @@
+@@ -1257,9 +1749,12 @@
+         SQLAllocHandle(SQL_HANDLE_STMT, command->hdbc, &hstmt);
+ 
+     ret = SQLExecDirectW(hstmt, command->query, SQL_NTS);
+-    if (ret != SQL_SUCCESS)
++    if (!SQL_SUCCEEDED(ret))
+     {
+         dump_sql_diag_records(SQL_HANDLE_STMT, hstmt);
++        /* do not leak the statement: a connection with open statements crashes the driver on disconnect */
++        if (hstmt != command->hstmt) SQLFreeHandle(SQL_HANDLE_STMT, hstmt);
++        else SQLFreeStmt(hstmt, SQL_CLOSE);
+         return E_FAIL;
+     }
+ 
+@@ -1282,6 +1777,14 @@
          ICommandText_QueryInterface(iface, &IID_IUnknown, (void**)&msrowset->caller);
          msrowset->hstmt = hstmt;
          free_hstmt = FALSE;
@@ -649,3 +673,95 @@ Rows are cached as VARIANTs and converted with the OLE DB conversion library.
  
          hr = IRowset_QueryInterface(&msrowset->IRowset_iface, riid, (void**)rowset);
          IRowset_Release(&msrowset->IRowset_iface);
+@@ -1297,7 +1800,11 @@
+     }
+ 
+     if (free_hstmt)
+-        SQLFreeStmt(hstmt, SQL_CLOSE);
++    {
++        /* statements allocated for this call are freed; a prepared statement is only closed for reuse */
++        if (hstmt != command->hstmt) SQLFreeHandle(SQL_HANDLE_STMT, hstmt);
++        else SQLFreeStmt(hstmt, SQL_CLOSE);
++    }
+ 
+     return hr;
+ }
+@@ -1427,6 +1934,7 @@
+             CoTaskMemFree(propset);
+             return E_OUTOFMEMORY;
+         }
++        memset(propset[0].rgProperties, 0, propset[0].cProperties * sizeof(DBPROP));
+ 
+         idx = 0;
+         for (j=0; j < command->prop_count; j++)
+@@ -1459,6 +1967,7 @@
+             CoTaskMemFree(propset);
+             return E_OUTOFMEMORY;
+         }
++        memset(propset[1].rgProperties, 0, propset[1].cProperties * sizeof(DBPROP));
+ 
+         idx = 0;
+         for (j=0; j < command->prop_count; j++)
+@@ -1495,28 +2004,42 @@
+             TRACE("Property id %d (count %ld, set %s)\n", i, propertyidsets[i].cPropertyIDs,
+                     debugstr_guid(&propertyidsets[i].guidPropertySet));
+ 
++            propset[i].guidPropertySet = propertyidsets[i].guidPropertySet;
+             propset[i].cProperties = propertyidsets[i].cPropertyIDs;
+-            propset[i].rgProperties = CoTaskMemAlloc(propset[i].cProperties * sizeof(DBPROP));
++            propset[i].rgProperties = CoTaskMemAlloc((propset[i].cProperties ? propset[i].cProperties : 1) * sizeof(DBPROP));
++            if (!propset[i].rgProperties)
++            {
++                while (i--) CoTaskMemFree(propset[i].rgProperties);
++                CoTaskMemFree(propset);
++                return E_OUTOFMEMORY;
++            }
++            /* every returned property must be initialized: consumers VariantClear() all of them */
++            memset(propset[i].rgProperties, 0, propset[i].cProperties * sizeof(DBPROP));
+ 
+             for (j=0; j < propset[i].cProperties; j++)
+             {
+-                propset[i].rgProperties[j].dwPropertyID = propertyidsets[i].rgPropertyIDs[j];
++                DBPROP *prop = &propset[i].rgProperties[j];
++
++                prop->dwPropertyID = propertyidsets[i].rgPropertyIDs[j];
++                prop->dwOptions = DBPROPOPTIONS_REQUIRED;
++                prop->dwStatus = DBPROPSTATUS_NOTSUPPORTED;
++                V_VT(&prop->vValue) = VT_EMPTY;
+ 
+                 for(k = 0; k < command->prop_count; k++)
+                 {
+                     if (command->properties[k].property_id == propertyidsets[i].rgPropertyIDs[j])
+                     {
+-                        V_VT(&propset[i].rgProperties[i].vValue) = command->properties[j].vartype;
+-                        if (command->properties[j].vartype == VT_BOOL)
+-                        {
+-                            V_BOOL(&propset[i].rgProperties[i].vValue) = command->properties[j].value;
+-                        }
+-                        else if (command->properties[j].vartype == VT_I4)
++                        prop->dwStatus = DBPROPSTATUS_OK;
++                        V_VT(&prop->vValue) = command->properties[k].vartype;
++                        if (command->properties[k].vartype == VT_BOOL)
++                            V_BOOL(&prop->vValue) = command->properties[k].value;
++                        else if (command->properties[k].vartype == VT_I4)
++                            V_I4(&prop->vValue) = command->properties[k].value;
++                        else
+                         {
+-                            V_I4(&propset[i].rgProperties[i].vValue) = command->properties[j].value;
++                            ERR("Unknown variant type %d\n", command->properties[k].vartype);
++                            V_VT(&prop->vValue) = VT_EMPTY;
+                         }
+-                        else
+-                            ERR("Unknown variant type %d\n", command->properties[j].vartype);
+                         break;
+                     }
+                 }
+@@ -1560,7 +2083,7 @@
+                             command->properties[k].value = V_I4(&propertyset[i].rgProperties[j].vValue);
+                         }
+                         else
+-                            ERR("Unknown variant type %d\n", command->properties[j].vartype);
++                            ERR("Unknown variant type %d\n", command->properties[k].vartype);
+                     }
+                     else
+                         WARN("Attempting to set Readonly property\n");
