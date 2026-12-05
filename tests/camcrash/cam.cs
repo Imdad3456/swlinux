@@ -3,7 +3,10 @@ using System; using System.Runtime.InteropServices; using SolidWorks.Interop.sld
 class C { static void Main(string[] a) {
   var sw = (SldWorks)Marshal.GetActiveObject("SldWorks.Application");
   int e = 0, w = 0;
-  if (a.Length == 0 || a[0] != "--nodoc") {
+  if (a.Length > 0 && a[0] == "--new") {
+    var n = sw.NewDocument(sw.GetUserPreferenceStringValue((int)swUserPreferenceStringValue_e.swDefaultTemplatePart), 0, 0, 0);
+    Console.WriteLine("new part " + (n != null));
+  } else if (a.Length == 0 || a[0] != "--nodoc") {
     var d = (ModelDoc2)sw.OpenDoc6(@"C:\swtests\block.SLDPRT", (int)swDocumentTypes_e.swDocPART, 1, "", ref e, ref w);
     Console.WriteLine("open " + (d != null));
   }

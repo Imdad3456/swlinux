@@ -27,6 +27,9 @@ for i in $(seq 1 60); do
   h=$(echo "$out" | awk '/class=#32770/{h=$1} /problems the last time you loaded/{print h; exit}')
   if [ -n "$h" ]; then echo "answering 'problems last time' prompt ($h)"; WL -press "$h" "&Yes, continue to load SOLIDWORKS CAM 2026"; fi
   kill -0 $CAMJOB 2>/dev/null || break
+  if [ $i = 18 ] && command -v perf >/dev/null; then   # still loading after 90 s: profile it
+    echo "LoadAddIn still running after 90 s - profiling 15 s"; "$HERE/tools/profile-hotspots.sh" 15 "$(swpid)" 2>&1 | sed -n '/== threads/,$p' | head -60
+  fi
 done
 wait $CAMJOB 2>/dev/null
 for t in 30 60 120; do
