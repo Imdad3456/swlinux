@@ -52,13 +52,15 @@ Earlier patches 0001–0006 and staging 0001 are described in README.md.
 
 ## Open tasks (priority order)
 
-1. **Proper sw4 build.** Bump `RUNTIME_REV=4` in `config/runtime.conf`, run `scripts/build-runtime.sh`
-   (20–40 min, resets the source tree with `git checkout/clean` and applies all patches — check 0007/0008/0009
-   apply cleanly; they were diffed against a tree with 0001–0006 applied). Validate on the clone:
-   `SW_PREFIX=$SW_HOME/prefix-rt SW_RUNTIME=$SW_HOME/runtimes/wine-11.23-sw4 tests/validate-runtime.sh`
-   (all must pass), then with SOLIDWORKS closed: `swlinux backup create pre-sw4-final` and
-   `swlinux runtime use wine-11.23-sw4`. Then `scripts/make-release.sh <runtime tarball>`, re-run
-   `tests/install/run.sh` from the unpacked release (expect 18/18), `swlinux self-install`.
+1. **Deploy the validated sw4 build when SOLIDWORKS is closed.** Clean `wine-11.23-sw4` built from the pinned Wine
+   and staging tags with all ten project patches and a glibc 2.35 requirement. On the clone: core 11/11, features
+   7/7 (+3 intentional skips), add-ins 11/11, CAM loaded with a part open and stayed up for 60 s, and ADO/ODBC
+   47/47. Before testing, the fresh runtime needed an explicit `wineboot -u` on the clone with
+   `WINEDLLOVERRIDES=mscoree,mshtml=`. The installer integration suite passed 18/18 from the unpacked release.
+   Both verified archives and their checksums are in `$SW_HOME/dist/sw4/`. The main prefix still runs sw4pre3.
+   With SOLIDWORKS closed, use this checkout's `./swlinux backup create pre-sw4-final`, then
+   `./swlinux runtime install "$SW_HOME/dist/sw4/wine-11.23-sw4-x86_64.tar.xz"`. Verify before running
+   `./swlinux self-install`. The checkout's backup command excludes SOLIDWORKS crash reports.
 2. **Dropped clicks resolved.** The owner confirmed on 2026-12-05 that clicks work normally after patch 0009.
    If it recurs, investigate XWayland focus via `_NET_WM_STATE` (`xprop`), `UseTakeFocus`
    (HKCU\Software\Wine\X11 Driver), and winex11 focus handling. `tools/bin/winlist.exe -v` prints
