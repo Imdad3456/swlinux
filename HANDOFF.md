@@ -37,7 +37,7 @@ unless marked otherwise.
 - Confirmed by the owner today: CAM loads and works; Simplified Interface setting persists; window can be
   restored/resized (fullscreen lock fixed).
 - Hidden validation of the DLL set (before 0009): core 11/11, features 7/7 (+3 skips by design), add-ins 11/11,
-  CAM with a document open, ADO/ODBC 47 checks. With 0009: core 11/11 (others not rerun).
+  CAM with a document open, ADO/ODBC 47 checks. Full clone rerun with 0009 (sw4pre3): core 11/11, features 7/7 (+3 skips), add-ins 11/11, CAM loaded with a part open and stayed up for 60 s, ADO/ODBC 47/47.
 
 ## Today's fixes (patches/wine/)
 

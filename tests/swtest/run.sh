@@ -15,7 +15,7 @@ cp "$HERE/tests/swtest/swtest.cs" "$OUT/swtest.cs"
   'C:\swtests\swtest.cs' 2>/dev/null | tr -d '\r' | grep -vE '^\s*$' || true
 [ -f "$OUT/swtest.exe" ] || { echo "compile failed"; exit 2; }
 
-if ! pgrep -f 'SOLIDWORKS Corp.SOLIDWORKS.SLDWORKS.exe' >/dev/null; then
+if [ "${SW_TEST_NO_LAUNCH:-0}" != 1 ] && ! pgrep -f 'SOLIDWORKS Corp.SOLIDWORKS.SLDWORKS.exe' >/dev/null; then
   echo "starting SOLIDWORKS..."; ("$HOME/.local/share/solidworks-wine/bin/solidworks" &); sleep 60
 fi
 
