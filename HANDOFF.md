@@ -134,3 +134,9 @@ Earlier patches 0001–0006 and staging 0001 are described in README.md.
 - Panel/popup resizing: Wine's SC_SIZE loop works (verified with an instrumented win32u, runtime
   `wine-11.23-sizedbg`, logs `SIZEDBG`); failures are intermittent ("stuck at default size until a big drag").
   Not root-caused yet.
+- Panel "sticks at default size": owner can reproduce by approaching the default width slowly - it snaps.
+  The instrumented size loop logged 862 WM_MOUSEMOVEs in one session, none filtered, positions tracking 1 px
+  steps: Wine delivers the drag correctly; the snap is SOLIDWORKS' own WM_SIZING logic. Treat as app behaviour.
+- Smeared shadow in the viewport: only with View > Display > *Shadows In Shaded Mode*; gone when off,
+  *Ambient Occlusion* renders fine. No GL errors in the log. Workaround: shadows off, AO on. Root cause (shadow
+  map precision / blur pass on Mesa radeonsi) needs an apitrace capture - not done.
