@@ -213,3 +213,19 @@ Rules: never write serials, e-mails or tokens here or in committed logs. Each en
     0x99/0xff with 12-byte period; 193 distinct colours overall. Not yet mapped to a specific Wine function; likely
     the GDI read of the GL window (window surface vs. GL drawable) — needs +bitblt/+dib trace filtered by hwnd.
   - Logs: ~/.local/share/solidworks-wine/logs/solidworks-*.log (229 MB with GDI tracing).
+- Add-in hang bisection (tests/addin-hang/run.sh): no single add-in hangs open/rebuild/close; all 10 together also
+  fine right after loading (open part ~12–16 s, assembly ~9–10 s; same 12 s baseline without add-ins).
+- A session with all 10 loaded **froze on its own** afterwards: main UI thread 100% CPU, pure user-space loop
+  (0 context switches/s). ptrace_scope=1 blocked attach → user set `kernel.yama.ptrace_scope=0` (temporary).
+- **winedbg backtrace of main thread (0x24), 3 samples, consistent:** user32 dispatch of msg **0x222
+  WM_MDIACTIVATE** → mfc140u → slduiu+0x94483a → sldprtu+0xa40ab → slduiu+0x93e7e4/+0x93e21c →
+  **sldanimateu+0xe1239 → +0xe5cc1** → mfc140u (+0x2b4a43/+0x2b499e collection GetNext) [→ user32 → win32u].
+- Disassembly of sldanimateu at RVA 0xe5c60: MFC collection walk `pos = obj->vfunc[0xe0](); while (pos) {
+  item = obj->vfunc[0xe8](&pos); process(item); }` — infinite only if the list has a **cycle** (corrupted /
+  re-entered during document-window teardown). MotionManager (animation) code, core SOLIDWORKS DLL.
+- Bisection redone measuring main-thread CPU 20 s after the last close: none / Motion alone / all 10 together →
+  **0%, no spin**. The freeze is **intermittent** (2 occurrences, both with add-ins loaded and after many document
+  open/close cycles + add-in load/unload toggles). Probably a re-entrancy/timing difference in Wine's delivery of
+  WM_MDIACTIVATE during MDI child destruction.
+- `scripts/capture-freeze.sh`: run while frozen to save thread usage + 3 main-thread backtraces.
+- Workaround advice: load only needed add-ins at startup; if frozen, `sw-env.sh wineserver -k` (unsaved work lost).
