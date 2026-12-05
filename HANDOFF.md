@@ -178,7 +178,7 @@ The owner wants it to look and behave like original SOLIDWORKS (modern theme bac
 - **Proven cause:** comctl32_v6 `CB_ThemedPaint` calls `DrawThemeParentBackground(hwnd, hdc, NULL)`; with that call
   skipped (debug runtime `wine-11.23-thdbg`, env `CB_NO_PARENT_BG=1`, test prefix `prefix-rt2` = copy of backup
   `*-pre-sw5` with ThemeActive=1) the Fillet PropertyManager shows all checkboxes/radios **with the modern theme**
-  (screens: `/tmp/claude-1000/theme-ab.png`, left = fixed). Normal path = blank.
+  (screens: `$SW_HOME/logs/theme-ab.png`, left = fixed). Normal path = blank.
 - Ruled out: parent over-painting (parent 0x20e26 style 0x52000044 has WS_CLIPCHILDREN), custom-draw skips (cdrf 0),
   wrong DC (OBJ_DC, correct origin), dark mode.
 - **Next step (not yet built):** Wine's `DrawThemeParentBackground` (dlls/uxtheme/draw.c) sends WM_ERASEBKGND +
@@ -187,8 +187,8 @@ The owner wants it to look and behave like original SOLIDWORKS (modern theme bac
   the button's own drawing is lost. Fix candidate: wrap the body in `int saved = SaveDC(hdc); ... RestoreDC(hdc, saved);`
   (Windows behaves as if the DC state is preserved). Build `make -C $SW_HOME/src/runtime/build dlls/uxtheme/all`,
   copy `dlls/uxtheme/x86_64-windows/uxtheme.dll` (+ i386) into a reflink copy of `wine-11.23-sw6test`, run
-  `/tmp/claude-1000/theme-test.sh` (TAG=..., uses prefix-rt2, display :78; script is in /tmp - recreate from
-  `/tmp/claude-1000/cbdbg.sh` if gone) and look at the screenshot crop around the Fillet PropertyManager.
+  `$SW_HOME/logs/theme-test.sh` (TAG=..., uses prefix-rt2, display :78; script is in /tmp - recreate from
+  `$SW_HOME/logs/cbdbg.sh` if gone) and look at the screenshot crop around the Fillet PropertyManager.
   If it works: patch 0012 (uxtheme), validate (`tests/validate-runtime.sh` on the clone), then set ThemeActive=1 on the
   main prefix and remove the ThemeActive=0 line from `scripts/setup-prefix.sh`. Message spy log of one run:
   `/tmp/claude-1000/cbdbg.log` (+message, 116 MB) if you want to see exactly what the parent does on WM_PRINTCLIENT.
