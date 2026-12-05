@@ -166,3 +166,6 @@ Earlier patches 0001–0006 and staging 0001 are described in README.md.
 - `tests/swtest/check-export.py` replaces the inline export check, which ignored PNG row filters and reported a
   correct image as 95 % black (the old garbled image passed it).
 - From-source build still owed: `RUNTIME_REV=6`, patches 0001-0011 (+ staging 0001).
+- Motion freeze: `tests/addin-hang/hang.cs` with cmotionsw.dll (load Motion, open/rebuild/close part + assembly)
+  3 rounds on sw6test, hidden: no freeze, UI thread 0 % after closing the documents. Earlier the same scenario hung
+  in sldanimateu's window-list walk; plausibly helped by patch 0010, but not proven - keep watching.
