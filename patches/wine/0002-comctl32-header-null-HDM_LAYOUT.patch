@@ -1,0 +1,24 @@
+Subject: [PATCH] comctl32/header: Fail HDM_LAYOUT with a NULL HDLAYOUT instead of crashing.
+
+SOLIDWORKS 2026 (MFC, sldimporttabu.dll) sends HDM_LAYOUT with lParam == NULL while creating
+its task panes. HEADER_Layout dereferenced lpLayout->pwpos unconditionally:
+  comctl32_v6.dll: mov 0x8(%rbp),%rax with rbp == 0 -> access violation reading 0x8.
+Return FALSE for a NULL layout or NULL prc/pwpos members.
+
+diff --git a/dlls/comctl32/header.c b/dlls/comctl32/header.c
+index 2543e0a..bb4bd4c 100644
+--- a/dlls/comctl32/header.c
++++ b/dlls/comctl32/header.c
+@@ -1495,6 +1495,12 @@ HEADER_InsertItemT (HEADER_INFO *infoPtr, INT nItem, const HDITEMW *phdi, BOOL b
+ static LRESULT
+ HEADER_Layout (HEADER_INFO *infoPtr, LPHDLAYOUT lpLayout)
+ {
++    if (!lpLayout || !lpLayout->prc || !lpLayout->pwpos)
++    {
++        WARN("invalid layout %p\n", lpLayout);
++        return FALSE;
++    }
++
+     lpLayout->pwpos->hwndInsertAfter = 0;
+     lpLayout->pwpos->x = lpLayout->prc->left;
+     lpLayout->pwpos->y = lpLayout->prc->top;

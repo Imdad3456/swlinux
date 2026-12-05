@@ -97,3 +97,18 @@ Rules: never write serials, e-mails or tokens here or in committed logs. Each en
   UIDisallowAbsent (0x10, "required") children with their parent. New rule: selected + ancestors + recursive
   0x10 children with Level>0 → 122 features (incl. i386_SWFiles; excludes optional PCB, i386_Treehouse).
 - Next: rerun install-sw-msi.sh (maintenance install adds the missing features).
+
+## 2026-12-04 — Session 1f: installed, activated, first-run crash fixed
+
+- install-sw-msi.sh run 3 (122 features): **msiexec-exit=0, SLDWORKS.exe present**, 7.7 GB. Serial scrubbed from logs.
+- User asked for visible serial input → `read -rp` (I no longer read that terminal tab; results checked from files).
+- First launch: user **activated the Student license online (official wizard)**, then SOLIDWORKS crashed after 14 s.
+- SOLIDWORKS' own crash report (`AppData\Local\SolidWorks\CXPA\*.zip`) has a minidump → `tools/minidump.py`:
+  `c0000005 reading 0x8 at COMCTL32.dll+0x2c208` (winsxs comctl32 v6), caller MFC / sldimporttabu.dll.
+  Arch strips Wine PE symbols; disassembly `mov 0x8(%rbp),%rax` with rbp=0 = `lpLayout->pwpos` in `HEADER_Layout`
+  (HDM_LAYOUT with lParam NULL). Same bug SM4L/solidworks-wine hit.
+- Fix: `patches/wine/0002-comctl32-header-null-HDM_LAYOUT.patch` (return FALSE on NULL layout). build-wine-patches.sh
+  builds comctl32_v6, replaces the prefix winsxs amd64 comctl32 (orig → .wine-orig) and sets
+  `AppDefaults\SLDWORKS.exe\DllOverrides comctl32=native,builtin`. Verified +loaddll: SLDWORKS gets native, others builtin.
+- Relaunch: alive > 75 s, no access violation.
+- Lesson: never run redact-log.py over binary files (it corrupted the .dmp).
