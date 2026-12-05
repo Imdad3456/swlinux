@@ -12,7 +12,7 @@ Only one machine has been tested so far (below). Everything else is a prediction
 | Desktop | KDE Plasma, Wayland session, Wine via XWayland |
 | CPU / RAM | AMD BC-250 (6c/12t), 14 GiB |
 | GPU | AMD BC-250 (RDNA2, gfx1013), Mesa 26.3.1 radeonsi, OpenGL 4.6 |
-| Runtime | pinned `wine-11.23-sw1` (Wine 11.23 + staging + 6 patches); legacy: Arch wine-staging 11.23 + overlays |
+| Runtime | pinned `wine-11.23-sw2` (Wine 11.23 + staging + 7 patches); legacy: Arch wine-staging 11.23 + overlays |
 | SOLIDWORKS | 2026 SP5.2 Student Edition (serial, online activation) |
 
 ## Distributions
@@ -88,5 +88,7 @@ No container/VM distribution tests were possible here (no container runtime inst
 | SOLIDWORKS Electrical | **No / not attempted** | needs Microsoft SQL Server |
 | File dialogs | **Tested** (Wine dialog) | user used Open/Save |
 | Linux file manager → open file | Expected | MIME + launcher + single-instance `swopen` built; not yet user-confirmed |
-| HiDPI / fractional scaling | Untested | `SW_DPI` setting writes Wine LogPixels |
+| HiDPI / fractional scaling | Partial | `SW_DPI=auto` follows Xft.dpi (KDE sets 96×scale for XWayland apps); write-through to Wine LogPixels tested at 96 DPI; no >1× display available |
+| Clipboard Wine → Linux | **Tested** | Wine CF_UNICODETEXT → KDE Klipper (tools/clip) |
+| Clipboard Linux → Wine | Expected | KWin passes the Wayland clipboard to X11 apps only when an X11 window has focus; headless test cannot focus — needs a user check |
 | Multiple monitors | Untested | |
