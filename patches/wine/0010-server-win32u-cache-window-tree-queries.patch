@@ -85,6 +85,14 @@ get_window_tree replies (except owner) per window while the serial is unchanged.
      free_user_handle( win->handle );
      win->handle = 0;
      release_object( win );
+@@ -3205,6 +3227,7 @@
+         /* making sure to not violate the topmost rule */
+         if (!is_topmost( ptr ) || is_topmost( win ))
+         {
++            window_tree_changed( win );
+             list_remove( &win->entry );
+             list_add_before( &ptr->entry, &win->entry );
+         }
 --- a/server/winstation.c
 +++ b/server/winstation.c
 @@ -302,6 +302,7 @@
