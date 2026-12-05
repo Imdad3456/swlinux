@@ -1,0 +1,56 @@
+Subject: [PATCH] msi: Saturate out-of-range version fields and compare Upgrade versions unsigned.
+
+msi_version_str_to_dword() packed fields with MAKEWORD/MAKELONG, so "34.9999.9999" (SOLIDWORKS CAM 2026's
+Upgrade table upper bound for SOLIDWORKS 34.x) became 34.15.9999, below the installed 34.152.0604:
+FindRelatedProducts never set SWFOUND and the CAM installer aborted ("There is not a valid version of
+SOLIDWORKS installed"). Saturate each field instead. Also compare the packed DWORDs unsigned in
+FindRelatedProducts (INT r = check - comp_ver overflowed for large differences).
+
+diff --git a/dlls/msi/registry.c b/dlls/msi/registry.c
+index a16c747..8d561b7 100644
+--- a/dlls/msi/registry.c
++++ b/dlls/msi/registry.c
+@@ -203,7 +203,9 @@ DWORD msi_version_str_to_dword(LPCWSTR p)
+             build = wcstol(p+1, NULL, 10);
+     }
+ 
+-    return MAKELONG(build, MAKEWORD(minor, major));
++    /* Fields beyond their packed width (e.g. "34.9999.9999" in an Upgrade table) saturate instead of
++     * wrapping: 9999 must not become 15 and turn an upper bound into a lower one. */
++    return MAKELONG(min(build, 0xffff), MAKEWORD(min(minor, 0xff), min(major, 0xff)));
+ }
+ 
+ LONG msi_reg_set_val_str( HKEY hkey, LPCWSTR name, LPCWSTR value )
+diff --git a/dlls/msi/upgrade.c b/dlls/msi/upgrade.c
+index 906dbca..33cef49 100644
+--- a/dlls/msi/upgrade.c
++++ b/dlls/msi/upgrade.c
+@@ -148,7 +148,6 @@ static UINT ITERATE_FindRelatedProducts(MSIRECORD *rec, LPVOID param)
+             LPCWSTR ver, language, action_property;
+             DWORD check = 0, comp_ver, sz = 0x100;
+             HKEY hukey;
+-            INT r;
+ 
+             TRACE( "looking at index %lu product %s\n", index, debugstr_w(product) );
+ 
+@@ -171,8 +170,8 @@ static UINT ITERATE_FindRelatedProducts(MSIRECORD *rec, LPVOID param)
+             if (ver)
+             {
+                 comp_ver = msi_version_str_to_dword(ver);
+-                r = check - comp_ver;
+-                if (r < 0 || (r == 0 && !(attributes & msidbUpgradeAttributesVersionMinInclusive)))
++                /* unsigned comparison: check - comp_ver can exceed INT_MAX */
++                if (check < comp_ver || (check == comp_ver && !(attributes & msidbUpgradeAttributesVersionMinInclusive)))
+                 {
+                     TRACE("version below minimum\n");
+                     RegCloseKey(hukey);
+@@ -186,8 +185,7 @@ static UINT ITERATE_FindRelatedProducts(MSIRECORD *rec, LPVOID param)
+             if (ver)
+             {
+                 comp_ver = msi_version_str_to_dword(ver);
+-                r = check - comp_ver;
+-                if (r > 0 || (r == 0 && !(attributes & msidbUpgradeAttributesVersionMaxInclusive)))
++                if (check > comp_ver || (check == comp_ver && !(attributes & msidbUpgradeAttributesVersionMaxInclusive)))
+                 {
+                     RegCloseKey(hukey);
+                     index ++;

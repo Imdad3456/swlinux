@@ -1,0 +1,19 @@
+Subject: [PATCH] msdasql: Don't emit "DSN=(null);" when no data source is set.
+
+With a DSN-less connection (provider string "Driver=...;Database=..."), an empty DBPROP_INIT_DATASOURCE
+produced "DSN=(null);" in front of it, and SQLDriverConnectW failed to find a driver.
+
+diff --git a/dlls/msdasql/msdasql_main.c b/dlls/msdasql/msdasql_main.c
+index 3434229..29bdc54 100644
+--- a/dlls/msdasql/msdasql_main.c
++++ b/dlls/msdasql/msdasql_main.c
+@@ -564,6 +564,9 @@ static HRESULT WINAPI dbinit_Initialize(IDBInitialize *iface)
+     {
+         if (provider->properties[i].id == DBPROP_INIT_DATASOURCE)
+         {
++            /* no "DSN=(null);" for DSN-less (Driver=...) connection strings */
++            if (V_VT(&provider->properties[i].value) != VT_BSTR || !SysStringLen(V_BSTR(&provider->properties[i].value)))
++                continue;
+             len = swprintf(p, ARRAY_SIZE(connection) - (p - connection),
+                            L"DSN=%s;", V_BSTR(&provider->properties[i].value));
+             p+= len;

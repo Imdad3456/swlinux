@@ -229,3 +229,24 @@ Rules: never write serials, e-mails or tokens here or in committed logs. Each en
   WM_MDIACTIVATE during MDI child destruction.
 - `scripts/capture-freeze.sh`: run while frozen to save thread usage + 3 main-thread backtraces.
 - Workaround advice: load only needed add-ins at startup; if frozen, `sw-env.sh wineserver -k` (unsaved work lost).
+
+## 2026-12-05 — Session 1l: SOLIDWORKS CAM
+
+- CAM (and Flow Simulation, Plastics, Visualize, eDrawings, 3DX Exchange, marketplace) were **downloaded** by sldIM pass 2
+  but never installed (sldIM stopped at SOLIDWORKS "Unzip failed"). MSIs in "SOLIDWORKS Downloads/…/<product>/".
+- `scripts/install-extra-msi.sh <msi>`: generic add-on installer (deferred CAs +64, .bat command line, ADDLOCAL=ALL,
+  logs redacted, wineserver -k at end).
+- CAM attempt 1: 1603 at `SWNotFound` (type 19). SWFOUND comes from FindRelatedProducts via Upgrade table
+  `{08C6EE6B-…} 34.0000.0000–34.9999.9999`. **Wine bug:** msi_version_str_to_dword packs with MAKEWORD →
+  "34.9999.9999" = 34.15.9999 < installed 34.152.0604; also `INT r = check - comp_ver` overflow.
+  `patches/wine/0003-msi-…`: saturate fields, unsigned compare. msi.dll deployed for msiexec.exe only.
+- CAM attempt 2: **msiexec-exit=0**, "SOLIDWORKS CAM 2026 SP05.2" registered, 3.0 GB in SOLIDWORKS Corp\SOLIDWORKS CAM;
+  add-in "SOLIDWORKS CAM 2026" {CCAC6208-…} cwaddinu.dll loads (swSuccess).
+- At SOLIDWORKS start: "SOLIDWORKS CAM detected an issue with SQLite Database Engine". ODBC itself works
+  (tests/odbc/odbctest.c, Unicode API: connect/create/insert/select OK; ANSI SQLDriversA/SQLExecDirectA unimplemented
+  in Wine). Trace: ADO (msado15) → OLE DB → MSDASQL → SQLDriverConnectW("DSN=(null);") fails.
+  **Wine bugs:** (a) msado15 connection_Open ignores the ConnectionString property when called with "" (CAM does
+  put_ConnectionString + Open("")); (b) msdasql emits "DSN=(null);" for an empty data source.
+  `patches/wine/0004-msado15-…`, `0005-msdasql-…`; 64-bit DLLs deployed for SLDWORKS.exe (+cscript.exe for tests).
+  `tests/odbc/adotest.vbs` reproduces: stock Wine OPEN FAILED 0x80004005 → patched: Open OK (state=1);
+  Execute then dies inside Wine's msdasql rowset/recordset (separate limitation).

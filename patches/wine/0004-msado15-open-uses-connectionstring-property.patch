@@ -1,0 +1,20 @@
+Subject: [PATCH] msado15: Use the ConnectionString property when Open() gets an empty string.
+
+ADO's Connection.Open(ConnectionString) falls back to the ConnectionString property when the argument
+is empty. SOLIDWORKS CAM 2026 sets ConnectionString (Driver={CAMWorks SQLite3 ODBC Driver};...) and
+calls Open(""); Wine opened an empty string, MSDASQL got no properties, and CAM reported
+"SOLIDWORKS CAM detected an issue with SQLite Database Engine".
+
+diff --git a/dlls/msado15/connection.c b/dlls/msado15/connection.c
+index bba1a8f..967b51a 100644
+--- a/dlls/msado15/connection.c
++++ b/dlls/msado15/connection.c
+@@ -402,6 +402,8 @@ static HRESULT WINAPI connection_Open( _Connection *iface, BSTR connect_str, BST
+         FIXME("Username/password parameters currently not supported\n");
+ 
+     if (connection->state == adStateOpen) return MAKE_ADO_HRESULT( adErrObjectOpen );
++    /* Open("") / Open(NULL) uses the ConnectionString property set earlier (SOLIDWORKS CAM does this). */
++    if ((!connect_str || !*connect_str) && connection->datasource) connect_str = connection->datasource;
+     if (!connect_str) return E_FAIL;
+ 
+     if ((hr = CoCreateInstance( &CLSID_MSDAINITIALIZE, NULL, CLSCTX_INPROC_SERVER, &IID_IDataInitialize,

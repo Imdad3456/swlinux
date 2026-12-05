@@ -29,7 +29,9 @@ if [ "${SW_DEPLOY_ONLY:-0}" != 1 ]; then
   fi
   make -C "$SRC/build" -j"$(nproc)" \
     dlls/wininet/i386-windows/wininet.dll dlls/wininet/x86_64-windows/wininet.dll \
-    dlls/comctl32_v6/x86_64-windows/comctl32_v6.dll > "$SRC/build/make.log"
+    dlls/comctl32_v6/x86_64-windows/comctl32_v6.dll \
+    dlls/msi/i386-windows/msi.dll dlls/msi/x86_64-windows/msi.dll \
+    dlls/msado15/x86_64-windows/msado15.dll dlls/msdasql/x86_64-windows/msdasql.dll > "$SRC/build/make.log"
 fi
 
 # Unix-side libraries (win32u.so) must match the installed wine-staging build exactly, so they are
@@ -71,6 +73,8 @@ for a in i386 x86_64; do
   cp "$SRC/build/dlls/wininet/$a-windows/wininet.dll" "$DIST/$a/wininet.dll"; unbuiltin "$DIST/$a/wininet.dll"
 done
 cp "$SRC/build/dlls/comctl32_v6/x86_64-windows/comctl32_v6.dll" "$DIST/x86_64/comctl32_v6.dll"; unbuiltin "$DIST/x86_64/comctl32_v6.dll"
+for a in i386 x86_64; do cp "$SRC/build/dlls/msi/$a-windows/msi.dll" "$DIST/$a/msi.dll"; unbuiltin "$DIST/$a/msi.dll"; done
+for m in msado15 msdasql; do cp "$SRC/build/dlls/$m/x86_64-windows/$m.dll" "$DIST/x86_64/$m.dll"; unbuiltin "$DIST/x86_64/$m.dll"; done
 sha256sum "$DIST"/*/*.dll
 
 # Deploy to the Installation Manager (32-bit): app-dir copy + per-exe native override.
@@ -95,4 +99,24 @@ if [ -n "$SXS" ]; then
   "$W" wine reg add 'HKCU\Software\Wine\AppDefaults\SLDWORKS.exe\DllOverrides' /v comctl32 /t REG_SZ /d native,builtin /f >/dev/null
   echo "deployed 64-bit comctl32 v6 -> $SXS (SLDWORKS.exe only)"
 fi
+# msi.dll (0003: version-field saturation, unsigned Upgrade compare) for msiexec.exe only: replace the prefix's
+# placeholder copies (originals kept as .wine-orig); other programs still load Wine's builtin msi.dll.
+for pair in "x86_64:system32" "i386:syswow64"; do
+  a="${pair%%:*}"; d="$PREFIX/drive_c/windows/${pair##*:}"
+  [ -f "$d/msi.dll.wine-orig" ] || cp "$d/msi.dll" "$d/msi.dll.wine-orig"
+  cp "$DIST/$a/msi.dll" "$d/msi.dll"
+done
+"$W" wine reg add 'HKCU\Software\Wine\AppDefaults\msiexec.exe\DllOverrides' /v msi /t REG_SZ /d native,builtin /f >/dev/null
+echo "deployed msi.dll (32+64-bit) for msiexec.exe only"
+# ADO/MSDASQL (0004, 0005: Open("") uses ConnectionString; no "DSN=(null)") for SOLIDWORKS CAM's database.
+# 64-bit only (CAM's ADO runs in SLDWORKS.exe). cscript.exe gets it for tests/odbc/adotest.vbs.
+for pair in "msado15:Common Files/System/ADO" "msdasql:Common Files/System/OLE DB"; do
+  m="${pair%%:*}"; d="$PREFIX/drive_c/Program Files/${pair#*:}"
+  [ -f "$d/$m.dll.wine-orig" ] || cp "$d/$m.dll" "$d/$m.dll.wine-orig"
+  cp "$DIST/x86_64/$m.dll" "$d/$m.dll"
+  for exe in SLDWORKS.exe cscript.exe; do
+    "$W" wine reg add "HKCU\\Software\\Wine\\AppDefaults\\$exe\\DllOverrides" /v "$m" /t REG_SZ /d native,builtin /f >/dev/null
+  done
+done
+echo "deployed msado15 + msdasql (64-bit) for SLDWORKS.exe, cscript.exe"
 "$W" wineserver -k || true
