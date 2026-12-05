@@ -9,7 +9,11 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
 RT_TB="${1:?runtime tarball}"; SETUP="${2:-$HOME/Downloads/SolidWorksSetup.exe}"
-REAL_HOME="$HOME"; T="$REAL_HOME/.local/share/swlinux-itest"; rm -rf "$T"; mkdir -p "$T/home"
+REAL_HOME="$HOME"
+TEST_ROOT="${SW_INSTALL_TEST_ROOT:-$REAL_HOME/.local/share}"
+mkdir -p "$TEST_ROOT" || exit 1
+T=$(mktemp -d "$TEST_ROOT/swlinux-itest.XXXXXX") || exit 1
+mkdir -p "$T/home"
 export HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" XDG_DATA_HOME="$T/home/.local/share" XDG_CACHE_HOME="$REAL_HOME/.cache"
 export SW_HOME="$T/home/.local/share/solidworks-wine"; unset SW_PREFIX SW_RUNTIME SW_STATE
 mkdir -p "$HERE/logs"; P=0; F=0; LOG="$HERE/logs/install-itest-$(date +%Y%m%d-%H%M%S).txt"
