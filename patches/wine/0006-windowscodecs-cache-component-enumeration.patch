@@ -1,0 +1,179 @@
+Subject: [PATCH] windowscodecs: Cache component CLSIDs per category and decoder container formats.
+
+CreateComponentEnumerator re-enumerated HKCR\CLSID\{category}\Instance on every call, and
+BitmapDecoderInfo_GetContainerFormat read the registry each time. GDI+ image loading goes through
+ImagingFactory_CreateDecoder (and the PNG metadata reader enumeration) for every image, so applications that load
+many images — SOLIDWORKS loads hundreds of PNG toolbar icons when the first document opens — spent seconds in
+RegEnumKeyExW/RegQueryValueExW. Read each category once per process; keep the uncached error semantics.
+
+diff --git a/dlls/windowscodecs/info.c b/dlls/windowscodecs/info.c
+index 4063196..4890ecb 100644
+--- a/dlls/windowscodecs/info.c
++++ b/dlls/windowscodecs/info.c
+@@ -207,6 +207,8 @@ typedef struct {
+     WICBitmapPattern *patterns;
+     UINT pattern_count;
+     UINT patterns_size;
++    GUID container_format;      /* cached: read from the registry once */
++    BOOL container_format_valid;
+ } BitmapDecoderInfo;
+ 
+ static inline BitmapDecoderInfo *impl_from_IWICBitmapDecoderInfo(IWICBitmapDecoderInfo *iface)
+@@ -349,8 +351,21 @@ static HRESULT WINAPI BitmapDecoderInfo_GetContainerFormat(IWICBitmapDecoderInfo
+     GUID *pguidContainerFormat)
+ {
+     BitmapDecoderInfo *This = impl_from_IWICBitmapDecoderInfo(iface);
++    HRESULT hr;
+     TRACE("(%p,%p)\n", iface, pguidContainerFormat);
+-    return ComponentInfo_GetGUIDValue(&This->base, L"ContainerFormat", pguidContainerFormat);
++    if (!pguidContainerFormat) return E_INVALIDARG;
++    if (This->container_format_valid)
++    {
++        *pguidContainerFormat = This->container_format;
++        return S_OK;
++    }
++    hr = ComponentInfo_GetGUIDValue(&This->base, L"ContainerFormat", pguidContainerFormat);
++    if (SUCCEEDED(hr))
++    {
++        This->container_format = *pguidContainerFormat;
++        This->container_format_valid = TRUE;
++    }
++    return hr;
+ }
+ 
+ static HRESULT WINAPI BitmapDecoderInfo_GetPixelFormats(IWICBitmapDecoderInfo *iface,
+@@ -2564,15 +2579,68 @@ static const IEnumUnknownVtbl ComponentEnumVtbl = {
+     ComponentEnum_Clone
+ };
+ 
++/* Registered component CLSIDs per category, read from the registry once per process. Re-enumerating
++ * HKCR\CLSID\{category}\Instance for every decoder lookup made applications that load many images through
++ * GDI+/WIC (SOLIDWORKS loads hundreds of PNG toolbar icons when the first document opens) spend seconds in the
++ * registry. Component infos themselves are already cached in component_info_cache. */
++struct category_clsids
++{
++    BOOL valid;
++    LONG res;        /* registry status of the category, to keep the uncached error semantics */
++    CLSID *clsids;
++    UINT count;
++};
++static struct category_clsids category_clsids[ARRAY_SIZE(categories)];
++
++static CRITICAL_SECTION category_clsids_cs;
++static CRITICAL_SECTION_DEBUG category_clsids_cs_dbg =
++{
++    0, 0, &category_clsids_cs,
++    { &category_clsids_cs_dbg.ProcessLocksList, &category_clsids_cs_dbg.ProcessLocksList },
++      0, 0, { (DWORD_PTR)(__FILE__ ": category_clsids") }
++};
++static CRITICAL_SECTION category_clsids_cs = { &category_clsids_cs_dbg, -1, 0, 0, 0, 0 };
++
++static void load_category_clsids(HKEY clsidkey, const struct category *category, struct category_clsids *cache)
++{
++    HKEY catidkey, instancekey;
++    WCHAR guidstring[39];
++    CLSID clsid, *tmp;
++    LONG res;
++    int i;
++
++    StringFromGUID2(category->catid, guidstring, 39);
++    res = RegOpenKeyExW(clsidkey, guidstring, 0, KEY_READ, &catidkey);
++    if (res == ERROR_SUCCESS)
++    {
++        res = RegOpenKeyExW(catidkey, L"Instance", 0, KEY_READ, &instancekey);
++        if (res == ERROR_SUCCESS)
++        {
++            for (i = 0;; i++)
++            {
++                DWORD guidstring_size = 39;
++                res = RegEnumKeyExW(instancekey, i, guidstring, &guidstring_size, NULL, NULL, NULL, NULL);
++                if (res != ERROR_SUCCESS) break;
++                if (FAILED(CLSIDFromString(guidstring, &clsid))) continue;
++                if (!(tmp = realloc(cache->clsids, (cache->count + 1) * sizeof(CLSID)))) break;
++                cache->clsids = tmp;
++                cache->clsids[cache->count++] = clsid;
++            }
++            RegCloseKey(instancekey);
++        }
++        RegCloseKey(catidkey);
++    }
++    cache->res = res;
++    cache->valid = TRUE;
++}
++
+ HRESULT CreateComponentEnumerator(DWORD componentTypes, DWORD options, IEnumUnknown **ppIEnumUnknown)
+ {
+     ComponentEnum *This;
+     ComponentEnumItem *item;
+     const struct category *category;
+-    HKEY clsidkey, catidkey, instancekey;
+-    WCHAR guidstring[39];
++    HKEY clsidkey;
+     LONG res;
+-    int i;
+     HRESULT hr=S_OK;
+     CLSID clsid;
+ 
+@@ -2597,44 +2665,28 @@ HRESULT CreateComponentEnumerator(DWORD componentTypes, DWORD options, IEnumUnkn
+ 
+     for (category=categories; category->type && hr == S_OK; category++)
+     {
+-        if ((category->type & componentTypes) == 0) continue;
+-        StringFromGUID2(category->catid, guidstring, 39);
+-        res = RegOpenKeyExW(clsidkey, guidstring, 0, KEY_READ, &catidkey);
+-        if (res == ERROR_SUCCESS)
+-        {
+-            res = RegOpenKeyExW(catidkey, L"Instance", 0, KEY_READ, &instancekey);
+-            if (res == ERROR_SUCCESS)
+-            {
+-                i=0;
+-                for (;;i++)
+-                {
+-                    DWORD guidstring_size = 39;
+-                    res = RegEnumKeyExW(instancekey, i, guidstring, &guidstring_size, NULL, NULL, NULL, NULL);
+-                    if (res != ERROR_SUCCESS) break;
++        struct category_clsids *cache = &category_clsids[category - categories];
++        UINT n;
+ 
+-                    item = malloc(sizeof(ComponentEnumItem));
+-                    if (!item) { hr = E_OUTOFMEMORY; break; }
++        if ((category->type & componentTypes) == 0) continue;
+ 
+-                    hr = CLSIDFromString(guidstring, &clsid);
+-                    if (SUCCEEDED(hr))
+-                    {
+-                        hr = CreateComponentInfo(&clsid, (IWICComponentInfo**)&item->unk);
+-                        if (SUCCEEDED(hr))
+-                            list_add_tail(&This->objects, &item->entry);
+-                    }
++        EnterCriticalSection(&category_clsids_cs);
++        if (!cache->valid) load_category_clsids(clsidkey, category, cache);
++        LeaveCriticalSection(&category_clsids_cs);
++        /* the array is only written while !valid, under the lock */
+ 
+-                    if (FAILED(hr))
+-                    {
+-                        free(item);
+-                        hr = S_OK;
+-                    }
+-                }
+-                RegCloseKey(instancekey);
+-            }
+-            RegCloseKey(catidkey);
++        for (n = 0; n < cache->count; n++)
++        {
++            item = malloc(sizeof(ComponentEnumItem));
++            if (!item) { hr = E_OUTOFMEMORY; break; }
++            clsid = cache->clsids[n];
++            if (SUCCEEDED(CreateComponentInfo(&clsid, (IWICComponentInfo**)&item->unk)))
++                list_add_tail(&This->objects, &item->entry);
++            else
++                free(item);
+         }
+-        if (res != ERROR_SUCCESS && res != ERROR_NO_MORE_ITEMS)
+-            hr = HRESULT_FROM_WIN32(res);
++        if (hr == S_OK && cache->res != ERROR_SUCCESS && cache->res != ERROR_NO_MORE_ITEMS)
++            hr = HRESULT_FROM_WIN32(cache->res);
+     }
+     RegCloseKey(clsidkey);
+ 
