@@ -74,3 +74,4 @@ Rules: never write serials, e-mails or tokens here or in committed logs. Each en
 - v2: window start = `content_pos - min(read_pos, content_pos)`; new `read_pos` = old read_pos + (res - content_pos).
 - **Verified locally** with `tests/run-seek-test.sh` (mingw test client replaying sldIM's calls against a local
   server that mimics the reply): builtin `read=0`, patched `read=212`.
+- **User confirmed: serial entitlement check passes with wininet patch v2.** (2026-12-04)
