@@ -106,3 +106,18 @@ Earlier patches 0001–0006 and staging 0001 are described in README.md.
 - SOLIDWORKS only saves UI settings on a clean exit (File > Exit); killing the session loses them.
 - `wine cscript`: `WScript.StdOut` is not implemented — use `WScript.Echo`.
 - Never edit a script while a background job is executing it.
+
+## Update 2026-12-05 evening (Claude): UI lag
+
+- Measured: SOLIDWORKS UI thread 72 % of a core while using menus (`tools/cpu-split.sh`); wineserver 27 %,
+  KWin 23 %, Xwayland 11 %. Stack samples (`tools/stack-sample.sh`) showed MFC's idle-time
+  `SendMessageToDescendants` (WM_IDLEUPDATECMDUI) walking ~600 windows, one wineserver `get_window_tree` request
+  per `GetWindow()` step.
+- **Patch 0010** (server + win32u, protocol 989 -> 990): server bumps `desktop_shm_t.tree_serial` on any window-tree
+  link change; win32u caches `get_window_tree` replies (not owner) while the serial is unchanged.
+  `tools/bin/treewalk.exe` on the clone: sw4 10.0-11.9 ms per full walk, with 0010 0.15-0.22 ms.
+  Full `tests/validate-runtime.sh` passed (core 11/11, features 7/7+3, add-ins 11/11, CAM, ADO 47/47).
+- Main install now runs interim **`wine-11.23-sw5pre`** (= sw4 + rebuilt wineserver, ntdll.so, win32u.so).
+  Backup `*-pre-sw5`. Rollback: `swlinux runtime use wine-11.23-sw4`.
+- TODO: proper from-source sw5 (`RUNTIME_REV=5`, patches 0001-0010), owner's subjective check; next lag candidates:
+  wineserver hit-testing per mouse move (`is_point_in_window`), `get_window_list` (EnumChildWindows), registry reads.
