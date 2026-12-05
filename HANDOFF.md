@@ -121,3 +121,16 @@ Earlier patches 0001–0006 and staging 0001 are described in README.md.
   Backup `*-pre-sw5`. Rollback: `swlinux runtime use wine-11.23-sw4`.
 - TODO: proper from-source sw5 (`RUNTIME_REV=5`, patches 0001-0010), owner's subjective check; next lag candidates:
   wineserver hit-testing per mouse move (`is_point_in_window`), `get_window_list` (EnumChildWindows), registry reads.
+
+## Update 2026-12-05 evening (Claude): invisible checkboxes / fillet preview
+
+- Missing PropertyManager options (e.g. Fillet: Show selection toolbar, Tangent propagation, Full/Partial/No
+  preview, Multi Radius Fillet) were **invisible checkbox/radio buttons**: the controls exist, are visible and on
+  top (`tools/bin/drag.exe --find/--at`), but Wine's built-in `aero.msstyles` draws them blank. With
+  `ThemeActive=0` (classic controls) everything renders. The fillet "preview never shows" was the invisible
+  radio group defaulting to *No preview*. Same on sw4 and sw5 (not caused by patch 0010).
+- Applied to the main prefix and to `scripts/setup-prefix.sh`. Root cause in Wine's uxtheme button drawing not
+  investigated (follow-up: why aero.msstyles parts BP_CHECKBOX/BP_RADIOBUTTON paint nothing for these buttons).
+- Panel/popup resizing: Wine's SC_SIZE loop works (verified with an instrumented win32u, runtime
+  `wine-11.23-sizedbg`, logs `SIZEDBG`); failures are intermittent ("stuck at default size until a big drag").
+  Not root-caused yet.
