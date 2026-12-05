@@ -9,9 +9,9 @@ P="$("$W" bash -c 'echo $WINEPREFIX' 2>/dev/null)"; [ -d "$P" ] || exit 0
 apps() {  # Windows processes of this prefix that are not background services
   local p c
   for p in /proc/[0-9]*; do
-    c="$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null)"
+    c="$( { tr '\0' ' ' < "$p/cmdline"; } 2>/dev/null )"
     case "$c" in [A-Za-z]:\\*) ;; *) continue;; esac
-    tr '\0' '\n' < "$p/environ" 2>/dev/null | grep -qx "WINEPREFIX=$P" || continue
+    { tr '\0' '\n' < "$p/environ"; } 2>/dev/null | grep -qx "WINEPREFIX=$P" || continue
     case "$c" in
       *\\services.exe*|*\\winedevice.exe*|*\\svchost.exe*|*\\plugplay.exe*|*\\rpcss.exe*|*\\lsass.exe*|*\\explorer.exe*|\
       *\\conhost.exe*|*\\FNPLicensingService*|*\\SWVisualize.Queue.Server.exe*|*\\remotesolverdispatcherservice.exe*|\

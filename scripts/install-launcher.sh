@@ -12,7 +12,8 @@ mkdir -p "$BIN" "$STATE/logs" "$APPS"
 
 install -m 755 "$HERE/scripts/sw-env.sh" "$BIN/sw-env.sh"
 install -m 755 "$HERE/scripts/session-reaper.sh" "$BIN/session-reaper"
-cat > "$BIN/solidworks" <<'EOF'
+# write to a new file and rename: a running launcher (bash reads scripts incrementally) keeps the old inode
+cat > "$BIN/solidworks.new" <<'EOF'
 #!/usr/bin/env bash
 # SOLIDWORKS 2026 launcher (installed by install-launcher.sh).
 #   solidworks [file ...]     SW_LOG=1 solidworks   -> log in ~/.local/share/solidworks-wine/logs
@@ -48,6 +49,7 @@ rc=$?
 [ -x "$BIN/session-reaper" ] && setsid -f "$BIN/session-reaper" >/dev/null 2>&1 </dev/null
 exit $rc
 EOF
+chmod 755 "$BIN/solidworks.new"; mv -f "$BIN/solidworks.new" "$BIN/solidworks"
 chmod 755 "$BIN/solidworks"
 
 # Compile swopen.exe (single-instance file opening) inside the prefix when SOLIDWORKS is installed
