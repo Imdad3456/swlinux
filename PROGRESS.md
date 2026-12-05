@@ -197,3 +197,19 @@ Rules: never write serials, e-mails or tokens here or in committed logs. Each en
   liveness checks must be case-insensitive.
 - **Suite: 21/21 PASS** incl. 10 add-ins (Simulation, Motion, Utilities, TolAnalyst, Costing, Toolbox Library,
   Toolbox Utilities, FeatureWorks, Routing, ScanTo3D); SOLIDWORKS alive after.
+
+## 2026-12-05 — Session 1k: image export investigation (open) + add-in hang (new)
+
+- **New, important:** after the suite left 10 add-ins loaded, opening block.SLDPRT via API hung SOLIDWORKS at 100%
+  of one core for >5 min. Clean restart (no add-ins) → same export runs in seconds. Culprit add-in not yet identified
+  (FeatureWorks / ScanTo3D hook document open — prime suspects).
+- Image export (SaveAs png/jpg/tif):
+  - Screen capture: garbled in all formats (jpg too) → fault is in the captured pixels, not the encoders.
+  - Print capture: 500–750-byte (blank) files in all formats. BMP refused (err 256) in both modes.
+  - +opengl trace: export re-renders the scene in a hidden **window** (hwnd 0x60bfc, pixel format 25, X11 client
+    window), not a memory DC. No glReadPixels; glGetTexImage only on 4×4 probe textures (GL_BGRA /
+    UNSIGNED_INT_8_8_8_8_REV); glCopyPixels/glDrawPixels used for UI overlays.
+  - Pixel analysis: output = 3 horizontally squeezed copies; background rows are an ordered-dither pattern of only
+    0x99/0xff with 12-byte period; 193 distinct colours overall. Not yet mapped to a specific Wine function; likely
+    the GDI read of the GL window (window surface vs. GL drawable) — needs +bitblt/+dib trace filtered by hwnd.
+  - Logs: ~/.local/share/solidworks-wine/logs/solidworks-*.log (229 MB with GDI tracing).
