@@ -45,3 +45,19 @@ Rules: never write serials, e-mails or tokens here or in committed logs. Each en
 
 ### Next
 - User: serial entry in sldIM. Watch for: typed text not arriving (→ AttachThreadInput helper), "Could not connect to the SOLIDWORKS server" (→ wininet InternetSetFilePointer patch).
+
+## 2026-12-04 — Session 1c: serial check / wininet patch
+
+- User: typing into sldIM works on Wine 11.23 (no AttachThreadInput helper needed).
+- User: after serial + Next → **"Could not connect to the SOLIDWORKS server"**.
+- Root cause (from Wine 11.23 source, `dlls/wininet/http.c` `HTTPREQ_SetFilePointer`): every seek resets
+  `read_pos = read_size = 0`, dropping bytes already read from the socket into `read_buf`. With no
+  cache file `read_req_file` returns 0 bytes → empty response body.
+- Fix: `patches/wine/0001-wininet-keep-read-buffer-on-InternetSetFilePointer.patch` keeps the
+  buffer when the target position lies inside `[content_pos - read_pos, content_pos + read_size]`.
+- `scripts/build-wine-patches.sh`: shallow-clones wine-<installed version>, applies patches/wine/*,
+  minimal configure, builds i386+x86_64 wininet.dll (~16 s), clears the "Wine builtin DLL" marker
+  (else the loader substitutes the system builtin), copies the 32-bit DLL next to sldIM.exe and sets
+  `AppDefaults\{sldIM,sldBgDwld,startswinstall,startswinstallhelper}.exe\DllOverrides wininet=native,builtin`.
+- Verified with +loaddll: `C:\swdist\...\sldim\wininet.dll ... native`. System Wine untouched.
+- Pending: user retest of serial check.

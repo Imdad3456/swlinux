@@ -1,0 +1,33 @@
+Subject: [PATCH] wininet: Keep buffered data on InternetSetFilePointer inside the read window.
+
+HTTPREQ_SetFilePointer discarded read_buf on every seek, including a seek to the
+current position. Without a cache file those bytes cannot be re-read, so the next
+InternetReadFile returns 0 bytes. SOLIDWORKS Installation Manager 2026 hits this
+during the serial entitlement check ("Could not connect to the SOLIDWORKS server").
+
+diff --git a/dlls/wininet/http.c b/dlls/wininet/http.c
+index 5f3a586..7a027f4 100644
+--- a/dlls/wininet/http.c
++++ b/dlls/wininet/http.c
+@@ -3271,8 +3271,20 @@ static DWORD HTTPREQ_SetFilePointer(object_header_t *hdr, LONG lDistanceToMove,
+     }
+ 
+     if(err == ERROR_SUCCESS) {
++        /* read_buf holds bytes [content_pos - read_pos, content_pos + read_size) of the
++         * content. They were already pulled off the connection, and without a cache file
++         * they can't be read again, so keep them when the new position is inside that
++         * window (e.g. a no-op seek to the current position). */
++        ULONGLONG buf_start = req->content_pos - req->read_pos;
++        ULONGLONG buf_end = req->content_pos + req->read_size;
++
++        if(res >= buf_start && res <= buf_end) {
++            req->read_pos = res - buf_start;
++            req->read_size = buf_end - res;
++        }else {
++            req->read_pos = req->read_size = 0;
++        }
+         req->content_pos = res;
+-        req->read_pos = req->read_size = 0;
+     }
+ 
+     LeaveCriticalSection(&req->read_section);
