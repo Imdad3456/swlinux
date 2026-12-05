@@ -14,7 +14,8 @@ SW_STATE="$(dirname "$SW_PREFIX")"
 export WINEPREFIX="$SW_PREFIX"
 export WINEARCH=win64
 export WINEDEBUG="${WINEDEBUG:--all}"
-export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-}"
+# winemenubuilder: off, it creates plain-`wine` menu entries that bypass this wrapper
+export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}winemenubuilder.exe=d"
 mkdir -p "$SW_STATE"
 
 [ $# -ge 1 ] || { echo "usage: $0 <command> [args...]" >&2; exit 2; }
