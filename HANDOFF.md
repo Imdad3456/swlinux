@@ -151,3 +151,12 @@ Earlier patches 0001–0006 and staging 0001 are described in README.md.
   (`SW_SESSION_GRACE`). Installed on the main install. Tested on the clone.
 - **Network**: Flow Remote Solver (`RemoteSolverDispatcher`) and Visualize Queue Server set to manual start on main +
   clone (`register-addins.sh` for new installs). A fresh session now has no listening TCP ports.
+- **Theme (invisible checkboxes) root cause — ruled out so far** (instrumented comctl32_v6, runtime
+  `wine-11.23-cbdbg`): CB_ThemedPaint runs for every PropertyManager checkbox/radio with NM_CUSTOMDRAW cdrf 0 (no
+  skip/erase), into a normal window DC (OBJ_DC, WindowFromDC = the button, 32 bpp surface, correct screen origin,
+  full clip box); no uxtheme errors; not dark mode (AppsUseLightTheme absent = light; SOLIDWORKS calls the
+  SetPreferredAppMode(1) stub). Yet nothing shows. Next step would be checking the pixels DrawThemeBackground /
+  DrawThemeText write (alpha/blend) or whether something repaints the area afterwards. Workaround in place:
+  ThemeActive=0.
+- "Show how to turn off the Simplified Interface" link: an in-app guidance action (string in sldresu.dll), not a
+  URL; moot once the simplified interface is off (the notice only shows while it is on). Not pursued.
