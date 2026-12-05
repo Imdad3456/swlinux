@@ -34,6 +34,13 @@ bypassed: the serial is entered in the official Installation Manager and activat
 2. `0002-comctl32-header-…` — `HEADER_Layout` dereferenced a NULL `HDLAYOUT`; SOLIDWORKS crashed 14 s after
    start. Deployed as the prefix's winsxs comctl32 v6 with a native override for `SLDWORKS.exe` only.
 
+3. `0003-msi-…` — version fields wrapped ("34.9999.9999" → 34.15.9999) so FindRelatedProducts missed SOLIDWORKS and
+   the CAM installer aborted. Deployed as native `msi.dll` for `msiexec.exe` only.
+4. `0004-msado15-…` / `0005-msdasql-…` — ADO `Open("")` ignored the ConnectionString property; MSDASQL sent
+   "DSN=(null);". SOLIDWORKS CAM's SQLite database failed to load. Native for `SLDWORKS.exe` only.
+5. `patches/wine-staging/0001-win32u-…` — no WM_CAPTURECHANGED to the window keeping capture (Wine bug 27403):
+   PropertyManager OK/green-check works. Unix library: bind-mounted by `sw-env.sh`.
+
 ## MSI workarounds (install-sw-msi.sh)
 - `InstallSpatialIOP` disabled (needs the Windows shell zip API); `spatialiop.zip` unpacked with 7z.
 - `SWRegistration` and Toolbox custom actions: continue on error.

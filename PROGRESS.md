@@ -250,3 +250,7 @@ Rules: never write serials, e-mails or tokens here or in committed logs. Each en
   `patches/wine/0004-msado15-…`, `0005-msdasql-…`; 64-bit DLLs deployed for SLDWORKS.exe (+cscript.exe for tests).
   `tests/odbc/adotest.vbs` reproduces: stock Wine OPEN FAILED 0x80004005 → patched: Open OK (state=1);
   Execute then dies inside Wine's msdasql rowset/recordset (separate limitation).
+- **User confirmed: no SQLite error, SOLIDWORKS CAM loads** (2026-12-05). Trace: connection_Open ret 0, CAM queries
+  FeaDetail etc.; msdasql command_prop_GetProperties returns garbage property sets (vt invalid) — CAM tolerates it so far.
+- install.sh: new `extras` stage (CAM). Not yet tested: CAM toolpath generation; Flow Simulation, Plastics, Visualize,
+  eDrawings MSIs (downloaded, not installed).
