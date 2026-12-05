@@ -20,11 +20,15 @@ wpid=$(printf 'info proc\nquit\n' | WINEDEBUG=-all "$W" wine winedbg 2>/dev/null
 printf 'attach 0x%s\ninfo share\ndetach\nquit\n' "$wpid" | WINEDEBUG=-all timeout 60 "$W" wine winedbg 2>/dev/null | tr -d '\r' \
   | awk '$1=="PE"{print $2, $3, $NF}' | tr -d '-' > "$OUT.modules"
 for t in /proc/$PID/task/*; do echo "$(basename $t) $(cat $t/comm 2>/dev/null)"; done > "$OUT.threads"
+[ -s "$OUT.modules" ] || echo "warning: no PE module list (winedbg attach failed) - SOLIDWORKS DLLs will show as anon" >&2
+WS=$(for p in $(pgrep -x wineserver; pgrep -f 'bin/wineserver'); do tr '\0' '\n' </proc/$p/environ 2>/dev/null | grep -qx "WINEPREFIX=$SW_PREFIX" && echo $p; done | sort -u | head -1)
 echo "sampling pid $PID for $SECS s — use SOLIDWORKS now (open the slow menus repeatedly)..."
-perf record -q -F 499 -p "$PID" -o "$OUT.data" -- sleep "$SECS" 2>/dev/null
-perf script -i "$OUT.data" -F tid,ip 2>/dev/null > "$OUT.samples"
+perf record -q -F 499 -p "$PID${WS:+,$WS}" -o "$OUT.data" -- sleep "$SECS" 2>/dev/null
+perf script -i "$OUT.data" -F pid,tid,ip 2>/dev/null | awk -v ws="${WS:-0}" '$1 != ws {print $2, $3}' > "$OUT.samples"
+if [ -n "$WS" ]; then cp /proc/$WS/maps "$OUT.wsmaps" 2>/dev/null
+  perf script -i "$OUT.data" -F pid,ip,sym,dso 2>/dev/null | awk -v ws="$WS" '$1 == ws {$1=""; $2=""; print}' > "$OUT.wssamples"; fi
 BUILD="$HOME/.local/share/solidworks-wine/src/runtime/build"
-python3 -I - "$OUT" "$PID" "$BUILD" <<'PY' | tee "$OUT.txt"
+SECS="$SECS" python3 -I - "$OUT" "$PID" "$BUILD" <<'PY' | tee "$OUT.txt"
 import sys, collections, os, subprocess, bisect
 out, pid, build = sys.argv[1], int(sys.argv[2]), sys.argv[3]
 maps = []
@@ -96,5 +100,11 @@ def resolve(p, rva):
     return f"{m}+{rva:#x}"
 print("\n== hot spots (256-byte buckets)")
 for (p, rva), c in funcs.most_common(25): print(f"{c*100/total:5.1f}%  {resolve(p, rva)}")
+if os.path.exists(out + '.wssamples'):
+    ws = [l.strip() for l in open(out + '.wssamples') if l.strip()]
+    secs = float(os.environ.get('SECS', '0') or 0)
+    print(f"\n== wineserver: {len(ws)} samples" + (f" (~{len(ws)*100/(499*secs):.0f}% of one core)" if secs else ""))
+    c = collections.Counter(l for l in ws)
+    for k, n in c.most_common(20): print(f"{n*100/max(1,len(ws)):5.1f}%  {k}")
 print(f"\nraw data: {out}.*")
 PY
