@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install SOLIDWORKS from the sldIM download folder directly with msiexec, working around the
 # parts of the MSI that fail under Wine. Run AFTER sldIM has stored the serial and installed the
-# prerequisites. Asks for the serial (hidden) unless SW_SERIAL is set; it is passed only on the
+# prerequisites. Asks for the serial (visible input) unless SW_SERIAL is set; it is passed only on the
 # msiexec command line and scrubbed from the logs.
 #
 # Usage: scripts/install-sw-msi.sh ["<download dir>/SOLIDWORKS 2026 SP05.2"]
@@ -17,7 +17,7 @@ INSTALLDIR_W='C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS'  # no trailing backsl
 INSTALLDIR_U="$PREFIX/drive_c/Program Files/SOLIDWORKS Corp/SOLIDWORKS"
 # Ask for the serial first (before logging starts) so the rest runs unattended.
 if [ -z "${SW_SERIAL:-}" ]; then
-  read -rsp "SOLIDWORKS serial number (input hidden): " SW_SERIAL; echo
+  read -rp "SOLIDWORKS serial number: " SW_SERIAL
 fi
 SW_SERIAL="$(tr -d ' -' <<<"$SW_SERIAL" | tr '[:lower:]' '[:upper:]')"
 [[ "$SW_SERIAL" =~ ^[0-9A-Z]{24}$ ]] || { echo "serial must be 24 letters/digits (got ${#SW_SERIAL} chars)" >&2; exit 1; }
