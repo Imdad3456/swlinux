@@ -212,6 +212,11 @@ static class T
             new[] { "SOLIDWORKS Utilities", swd + @"sldutils\SwLoaderSw.dll", "" },
             new[] { "TolAnalyst", swd + "SwAddinTolAnalyst.dll", "" },
             new[] { "SOLIDWORKS Costing", swd + "sldCostingAddinu.dll", "" },
+            new[] { "SOLIDWORKS Toolbox Library", swd + @"toolbox\swbrowser.dll", "" },
+            new[] { "SOLIDWORKS Toolbox Utilities", swd + @"toolbox\swtoolbox.dll", "" },
+            new[] { "FeatureWorks", swd + @"fworks\fworks.dll", "" },
+            new[] { "SOLIDWORKS Routing", swd + "sldrtadd.dll", "" },
+            new[] { "ScanTo3D", swd + @"ScanTo3D\Addin\swngre.dll", "" },
         };
         foreach (var ai in addins) {
             var a = ai;

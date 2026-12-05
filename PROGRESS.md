@@ -177,3 +177,23 @@ Rules: never write serials, e-mails or tokens here or in committed logs. Each en
 - **Intermittent, not reproduced**: (1) one SOLIDWORKS crash at the end of a suite run (CXPA report shows only
   handled `auModelDoc_c::iFireEventV` event exceptions, no minidump); (2) one 0x800703E6 COM failure opening
   assy.SLDASM as first doc of a session (opens fine in 4 later attempts, warn=32).
+
+## 2026-12-05 — Session 1j: Toolbox, FeatureWorks, Routing, ScanTo3D
+
+- "DllRegisterServer fails (exit 4)" for SwBrowser.dll/fworks.dll was a misreading: they have **no**
+  DllRegisterServer export. Their COM registration is declarative in the MSI Registry table
+  (`CLSID\{ED783340…}\InprocServer32 = .\toolbox\swbrowser.dll`, `{7CF8CA03…} = .\fworks\fworks.dll`).
+- Root cause: those components belong to **FollowParent (0x2)** sub-features (TBData, FWProgramFiles, PNProgramFiles,
+  STProgramFiles, MotionProgramFiles, SimulationData/License/ProgramFiles, …) — 45 never installed because
+  install-sw-msi.sh only added 0x10 children. Closure now adds `attrs & 0x12` → 205 features.
+- Maintenance install with `SW_NO_SERIAL=1` (new; omits SOLIDWORKSSERIALNUMBER when only adding features):
+  msiexec-exit=0; serial registry entry **unchanged** (sha256 compared, value never read).
+- Script hang: Wine services started by msiexec (FlexNet) inherit stdout → the pipeline never closes.
+  install-sw-msi.sh now ends with `wineserver -k`.
+- SOLIDWORKS discovers built-in add-ins via `Software\SolidWorks\Applications\<name>` = CLSID (MSI-written):
+  Toolbox (Browser/Utilities), FeatureWorks, Routing, translators. Motion/Simulation use [CMCLSID]/[CWCLSID]
+  placeholders → still need register-addins.sh. ScanTo3D (Reveng class {FA413F01…}, swngre.dll) self-registers.
+- Pitfall: if the API client can't reach the GUI instance, COM starts a hidden `sldworks.exe -Embedding`;
+  liveness checks must be case-insensitive.
+- **Suite: 21/21 PASS** incl. 10 add-ins (Simulation, Motion, Utilities, TolAnalyst, Costing, Toolbox Library,
+  Toolbox Utilities, FeatureWorks, Routing, ScanTo3D); SOLIDWORKS alive after.

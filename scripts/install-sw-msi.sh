@@ -16,12 +16,16 @@ TOOLS="$PREFIX/drive_c/swtools"
 INSTALLDIR_W='C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS'  # no trailing backslash: it escapes the closing quote in Wine's msiexec
 INSTALLDIR_U="$PREFIX/drive_c/Program Files/SOLIDWORKS Corp/SOLIDWORKS"
 # Ask for the serial first (before logging starts) so the rest runs unattended.
+# SW_NO_SERIAL=1: maintenance run that only adds features to an existing install (the serial's registry
+# component is already installed and is not rewritten).
+if [ "${SW_NO_SERIAL:-0}" = 1 ]; then SW_SERIAL="NOSERIAL"; fi
 if [ -z "${SW_SERIAL:-}" ]; then
   read -rp "SOLIDWORKS serial number: " SW_SERIAL
 fi
 SW_SERIAL="$(tr -d ' -' <<<"$SW_SERIAL" | tr '[:lower:]' '[:upper:]')"
-[[ "$SW_SERIAL" =~ ^[0-9A-Z]{24}$ ]] || { echo "serial must be 24 letters/digits (got ${#SW_SERIAL} chars)" >&2; exit 1; }
+[ "$SW_SERIAL" = NOSERIAL ] || [[ "$SW_SERIAL" =~ ^[0-9A-Z]{24}$ ]] || { echo "serial must be 24 letters/digits (got ${#SW_SERIAL} chars)" >&2; exit 1; }
 export SW_SERIAL
+if [ "$SW_SERIAL" = NOSERIAL ]; then export SW_SERIAL_PROP=""; else export SW_SERIAL_PROP="SOLIDWORKSSERIALNUMBER=$SW_SERIAL"; fi
 mkdir -p "$HERE/logs" "$TOOLS"
 LOG="$HERE/logs/install-sw-msi-$(date +%Y%m%d-%H%M%S).log"
 exec > >(tee -a "$LOG") 2>&1
@@ -61,11 +65,12 @@ want = [f for f in sys.argv[2].split(',') if f]
 missing = [f for f in want if f not in parent]
 if missing: print('unknown features: ' + ','.join(missing), file=sys.stderr)
 sel = set()
-# Windows installs a feature's UIDisallowAbsent (0x10, "required") children with it; Wine does not.
-# Optional children (no 0x10, e.g. PCB, Treehouse) are only installed when listed explicitly.
+# Windows installs a feature's FollowParent (0x2) and UIDisallowAbsent (0x10, "required") children with it;
+# Wine's msi does not. (0x2 covers e.g. TBData/FWProgramFiles/SimulationProgramFiles: without them the Toolbox,
+# FeatureWorks, Routing, ScanTo3D... add-ins are not registered.)
 def add_down(f):
     for c in children.get(f, []):
-        if attrs.get(c, 0) & 0x10 and level.get(c, 1) > 0 and c not in sel:
+        if attrs.get(c, 0) & 0x12 and level.get(c, 1) > 0 and c not in sel:
             sel.add(c); add_down(c)
 for f in want:
     if f not in parent: continue
@@ -95,7 +100,7 @@ step "msiexec"
 DATA_W="$("$W" winepath -w "$DATA")"
 cat > "$TOOLS/install-sw.bat" <<EOF
 @echo off
-msiexec.exe /i "$DATA_W\\solidworks-wine.msi" TRANSFORMS="$DATA_W\\1033.mst" INSTALLDIR="$INSTALLDIR_W" ADDLOCAL=$ADDLOCAL SOLIDWORKSSERIALNUMBER=%SW_SERIAL% SLDIM=1 REBOOT=ReallySuppress MSIRESTARTMANAGERCONTROL=Disable TOOLBOXFOLDER="C:\\SOLIDWORKS Data" OFFICEOPTION=3 ARPSYSTEMCOMPONENT=1 /qn /norestart /l*v "C:\\swtools\\solidworks-msi.log"
+msiexec.exe /i "$DATA_W\\solidworks-wine.msi" TRANSFORMS="$DATA_W\\1033.mst" INSTALLDIR="$INSTALLDIR_W" ADDLOCAL=$ADDLOCAL %SW_SERIAL_PROP% SLDIM=1 REBOOT=ReallySuppress MSIRESTARTMANAGERCONTROL=Disable TOOLBOXFOLDER="C:\\SOLIDWORKS Data" OFFICEOPTION=3 ARPSYSTEMCOMPONENT=1 /qn /norestart /l*v "C:\\swtools\\solidworks-msi.log"
 echo msiexec-exit=%ERRORLEVEL%
 EOF
 set +e
@@ -126,3 +131,6 @@ step "Result"
 EXE="$(find "$INSTALLDIR_U" -maxdepth 1 -iname sldworks.exe | head -1)"
 if [ -n "$EXE" ]; then echo "OK: $EXE"; else echo "MISSING: sldworks.exe (check feature list / logs/solidworks-msi.log)"; fi
 grep -aE 'Product: .*(completed|failed)|Installation (success|failed)|return value 3' "$HERE/logs/solidworks-msi.log" 2>/dev/null | tr -d '\r' | head -20 || true
+
+# Wine services started by the install (e.g. FlexNet) inherit stdout and would keep pipes open forever.
+"$W" wineserver -k || true

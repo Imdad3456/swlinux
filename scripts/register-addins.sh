@@ -30,5 +30,7 @@ add '{F80FA0F1-B13D-11d4-944A-000629992CFE}' "SOLIDWORKS Utilities"         # Sw
 add '{EDC6832A-71BF-41F3-B1C9-38742EC78988}' "TolAnalyst"                   # SwAddinTolAnalyst.dll
 add '{C306A4E5-6CAB-4401-A6D1-76C48BA8987C}' "SOLIDWORKS Costing"          # sldCostingAddinu.dll
 add '{F7637CA4-2DAC-4129-84AF-F9AF2BFB0BF6}' "SOLIDWORKS Analysis Tools"   # sldanalysistoolsu.dll
-# Not registrable under Wine yet (their DllRegisterServer fails, exit 4): Toolbox Library (Toolbox\SwBrowser.dll),
-# FeatureWorks (fworks\fworks.dll). Routing has no add-in DLL in this feature selection.
+# Toolbox Library/Utilities, FeatureWorks, Routing and the CAD translators need no entry here: SOLIDWORKS finds them
+# through Software\SolidWorks\Applications\<name> (written by the MSI) once their FollowParent sub-features
+# (TBData, FWProgramFiles, PNProgramFiles, ...) are installed — see install-sw-msi.sh. ScanTo3D registers itself.
+# Motion and Simulation are listed above because their Applications keys use [CMCLSID]/[CWCLSID] placeholders.
