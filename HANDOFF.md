@@ -160,3 +160,9 @@ Earlier patches 0001–0006 and staging 0001 are described in README.md.
   ThemeActive=0.
 - "Show how to turn off the Simplified Interface" link: an in-app guidance action (string in sldresu.dll), not a
   URL; moot once the simplified interface is off (the notice only shows while it is on). Not pursued.
+- **Main install now on `wine-11.23-sw6pre`** (= sw5pre + win32u with 0011; wineserver/ntdll/win32u identical to
+  the validated `sw6test`). Backup `*-pre-sw6`. Rollback: `swlinux runtime use wine-11.23-sw5pre`.
+  sw6test validation: core 11/11, features 7/7+3, add-ins 11/11, CAM, ADO 47/47; export check passes.
+- `tests/swtest/check-export.py` replaces the inline export check, which ignored PNG row filters and reported a
+  correct image as 95 % black (the old garbled image passed it).
+- From-source build still owed: `RUNTIME_REV=6`, patches 0001-0011 (+ staging 0001).
