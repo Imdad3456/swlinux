@@ -36,12 +36,18 @@ step_wv2() {
   fi
   echo "Installing bundled WebView2 runtime (silent)..."
   "$W" wine "$DEST/sldim/MicrosoftEdgeWebView2RuntimeInstallerX64.exe" /silent /install || echo "installer exit=$?"
-  "$W" wineserver -w
+  # NOTE: no `wineserver -w` here: the EdgeUpdate service never exits, so it would hang forever.
   "$W" wine reg query 'HKLM\Software\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' /v pv || echo "WebView2 registry key NOT found"
   ls "$PREFIX/drive_c/Program Files (x86)/Microsoft/EdgeWebView/Application" 2>/dev/null || true
 }
 step_wv2
 
+# Stop Edge auto-update services (they never exit and try to update WebView2 under us)
+for svc in edgeupdate edgeupdatem; do
+  "$W" wine reg add "HKLM\\System\\CurrentControlSet\\Services\\$svc" /v Start /t REG_DWORD /d 4 /f >/dev/null 2>&1 || true
+done
+
 # The WebView2 installer can queue a delete-on-reboot; never run wineboot -r. Clear it.
 "$W" wine reg delete 'HKLM\System\CurrentControlSet\Control\Session Manager' /v PendingFileRenameOperations /f 2>/dev/null || true
 echo "sldIM: C:\\swdist\\$TAG\\sldim\\sldIM.exe"
+"$W" wineserver -k

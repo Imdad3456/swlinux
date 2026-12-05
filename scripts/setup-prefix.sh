@@ -30,8 +30,10 @@ for d in msvcr110 msvcp110 atl110 vcomp110 concrt140 msvcp140 msvcp140_1 msvcp14
 done
 
 step ".NET Framework 4.8 (long: 10-30 min)"
-if "$W" wine reg query 'HKLM\Software\Microsoft\NET Framework Setup\NDP\v4\Full' /v Release >/dev/null 2>&1; then
-  echo "already installed"
+# Note: wine-mono also writes NDP\v4\Full\Release, so check winetricks' own log instead.
+PFX="$("$W" bash -c 'echo $WINEPREFIX')"
+if grep -qx dotnet48 "$PFX/winetricks.log" 2>/dev/null; then
+  echo "already installed (winetricks.log)"
 else
   "$W" winetricks -q dotnet48
   "$W" wineserver -w

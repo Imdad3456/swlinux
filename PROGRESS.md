@@ -26,3 +26,22 @@ Rules: never write serials, e-mails or tokens here or in committed logs. Each en
 - [ ] Approval: install wine-staging, winetricks, wine-mono, wine-gecko, 7zip, mingw-w64-gcc (sudo pacman)
 - [ ] Approval: vendor ezeren76neptune/solidworks-wine at a pinned commit, review before running
 - [ ] Create isolated prefix `prefix/` (WINEPREFIX inside project, never ~/.wine or Steam compatdata)
+
+## 2026-12-04 — Session 1b: prefix + installer staging
+
+### Done
+- Installed (by user): wine-staging 11.23, winetricks 20260125, wine-mono 11.3, wine-gecko, 7zip, mingw-w64-gcc.
+  umu-launcher **failed** (python-pyzstd PGP "invalid signature" from a cachyos-extra-v3 mirror); not needed for the primary path.
+- Wine 11.23 is the new WoW64 build (no i386-unix); PE DLLs keep COFF symbols (`nm ntdll.dll` works) → solidworks-wine's pe-inject approach should be portable.
+- `scripts/sw-env.sh`: isolated prefix at `~/.local/share/solidworks-wine/prefix`, hides /dev/ntsync via bwrap. Verified.
+- `scripts/setup-prefix.sh`: win11 (CurrentBuild 22000), VC++ native,builtin overrides, dotnet48 (4.5 min, **no hang with ntsync hidden**), Release=533320, corefonts, msxml6, UseEGL=N, font replacements, WebView2 policy/win7, Enhanced graphics off.
+- `scripts/stage-installer.sh`: 7z-extracts the SFX to `C:\swdist\SOLIDWORKS_2026_sp05.2`, installs bundled WebView2 **119.0.2151.97**, disables edgeupdate/edgeupdatem services, clears PendingFileRenameOperations.
+- `scripts/run-sldim.sh`: sldIM 2026 SP5.2 starts and **renders the welcome page** (WebView2 works; no wineserver child-surface patch needed so far).
+
+### Failed / lessons
+- Bug: skipping dotnet48 when `NDP\v4\Full\Release` exists — wine-mono writes that key too. Fixed: check `winetricks.log`.
+- `wineserver -w` after the WebView2 installer hangs forever (EdgeUpdate service never exits). Removed; services set Start=4.
+- `pkill -f <pattern>` killed my own shell (pattern in its argv). Use `sw-env.sh wineserver -k` only.
+
+### Next
+- User: serial entry in sldIM. Watch for: typed text not arriving (→ AttachThreadInput helper), "Could not connect to the SOLIDWORKS server" (→ wininet InternetSetFilePointer patch).
