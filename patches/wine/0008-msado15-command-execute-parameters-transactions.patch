@@ -1,0 +1,792 @@
+From: swlinux
+Subject: [PATCH] msado15: implement Command.Execute, Command as Recordset source, parameter/command/connection properties, transactions
+
+Stubs returning E_NOTIMPL make #import smart-pointer clients (SOLIDWORKS CAM) throw and crash.
+---
+--- a/dlls/msado15/command.c
++++ b/dlls/msado15/command.c
+@@ -46,6 +46,10 @@
+     CommandTypeEnum  type;
+     BSTR             text;
+     _Connection     *connection;
++    VARIANT_BOOL     named_parameters;
++    VARIANT_BOOL     prepared;
++    LONG             timeout;
++    BSTR             name;
+ 
+     struct list parameters;
+ };
+@@ -60,6 +64,9 @@
+     ParameterDirectionEnum direction;
+     ADO_LONGPTR size;
+     VARIANT value;
++    LONG attrs;
++    unsigned char precision;
++    unsigned char scale;
+ };
+ 
+ static inline struct parameter *impl_from_Parameter( _Parameter *iface )
+@@ -189,8 +196,9 @@
+ 
+ static HRESULT WINAPI parameters_Refresh(Parameters *iface)
+ {
+-    FIXME( "%p\n", iface);
+-    return E_NOTIMPL;
++    TRACE( "%p\n", iface);
++    /* the provider is not asked for parameter metadata; the collection keeps what was appended */
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI parameters_Append(Parameters *iface, IDispatch *object)
+@@ -217,10 +225,37 @@
+ 
+     TRACE( "%p, %s\n", iface, debugstr_variant(&index));
+ 
++    if (V_VT(&index) == VT_BSTR || V_VT(&index) == (VT_BSTR | VT_BYREF))
++    {
++        const WCHAR *want = V_VT(&index) == VT_BSTR ? V_BSTR(&index) : *V_BSTRREF(&index);
++        LIST_FOR_EACH_ENTRY(para, &command->parameters, struct param_item, entry)
++        {
++            _Parameter *param;
++            BSTR name = NULL;
++            BOOL match = FALSE;
++            if (para->param && SUCCEEDED(IDispatch_QueryInterface( para->param, &IID__Parameter, (void **)&param )))
++            {
++                _Parameter_get_Name( param, &name );
++                match = name && want && !wcsicmp( name, want );
++                SysFreeString( name );
++                _Parameter_Release( param );
++            }
++            if (match)
++            {
++                list_remove(&para->entry);
++                IDispatch_Release(para->param);
++                free(para);
++                return S_OK;
++            }
++        }
++        return MAKE_ADO_HRESULT(adErrItemNotFound);
++    }
+     if (V_VT(&index) != VT_I4)
+     {
+-        FIXME("Unsupported index type %d\n", V_VT(&index));
+-        return E_NOTIMPL;
++        VARIANT idx;
++        VariantInit(&idx);
++        if (FAILED(VariantChangeType( &idx, &index, 0, VT_I4 ))) return MAKE_ADO_HRESULT(adErrItemNotFound);
++        index = idx;
+     }
+ 
+     LIST_FOR_EACH_ENTRY(para, &command->parameters, struct param_item, entry)
+@@ -241,8 +276,51 @@
+ 
+ static HRESULT WINAPI parameters_get_Item(Parameters *iface, VARIANT index, _Parameter **object)
+ {
+-    FIXME( "%p, %s, %p\n", iface, debugstr_variant(&index), object);
+-    return E_NOTIMPL;
++    struct command *command = impl_from_Parameters( iface );
++    struct param_item *item;
++    VARIANT idx;
++    LONG i = 0;
++
++    TRACE( "%p, %s, %p\n", iface, debugstr_variant(&index), object);
++
++    if (!object) return E_POINTER;
++    *object = NULL;
++    VariantInit( &idx );
++    if (FAILED(VariantCopyInd( &idx, &index ))) return MAKE_ADO_HRESULT( adErrItemNotFound );
++
++    if (V_VT(&idx) == VT_BSTR)
++    {
++        LIST_FOR_EACH_ENTRY( item, &command->parameters, struct param_item, entry )
++        {
++            _Parameter *param;
++            BSTR name = NULL;
++            BOOL match;
++            if (!item->param || FAILED(IDispatch_QueryInterface( item->param, &IID__Parameter, (void **)&param )))
++                continue;
++            _Parameter_get_Name( param, &name );
++            match = name && V_BSTR(&idx) && !wcsicmp( name, V_BSTR(&idx) );
++            SysFreeString( name );
++            if (match) { VariantClear( &idx ); *object = param; return S_OK; }
++            _Parameter_Release( param );
++        }
++        VariantClear( &idx );
++        return MAKE_ADO_HRESULT( adErrItemNotFound );
++    }
++
++    if (FAILED(VariantChangeType( &idx, &idx, 0, VT_I4 )))
++    {
++        VariantClear( &idx );
++        return MAKE_ADO_HRESULT( adErrItemNotFound );
++    }
++    LIST_FOR_EACH_ENTRY( item, &command->parameters, struct param_item, entry )
++    {
++        if (i++ == V_I4(&idx))
++        {
++            if (!item->param) break;
++            return IDispatch_QueryInterface( item->param, &IID__Parameter, (void **)object );
++        }
++    }
++    return MAKE_ADO_HRESULT( adErrItemNotFound );
+ }
+ 
+ static const struct ParametersVtbl parameters_vtbl =
+@@ -306,6 +384,7 @@
+     {
+         struct param_item *para, *para2;
+         TRACE( "destroying %p\n", command );
++        SysFreeString( command->name );
+ 
+         LIST_FOR_EACH_ENTRY_SAFE(para, para2, &command->parameters, struct param_item, entry)
+         {
+@@ -406,8 +485,34 @@
+ 
+ static HRESULT WINAPI command_put_ActiveConnection( _Command *iface, VARIANT connection )
+ {
+-    FIXME( "%p, %s\n", iface, debugstr_variant(&connection) );
+-    return E_NOTIMPL;
++    _Connection *conn = NULL;
++    HRESULT hr;
++
++    TRACE( "%p, %s\n", iface, debugstr_variant(&connection) );
++
++    switch (V_VT(&connection))
++    {
++    case VT_EMPTY:
++    case VT_NULL:
++        return command_putref_ActiveConnection( iface, NULL );
++    case VT_DISPATCH:
++    case VT_UNKNOWN:
++        if (!V_UNKNOWN(&connection)) return command_putref_ActiveConnection( iface, NULL );
++        hr = IUnknown_QueryInterface( V_UNKNOWN(&connection), &IID__Connection, (void **)&conn );
++        if (FAILED(hr)) return MAKE_ADO_HRESULT( adErrInvalidConnection );
++        break;
++    case VT_BSTR:
++        if (FAILED(hr = Connection_create( (void **)&conn ))) return hr;
++        hr = _Connection_Open( conn, V_BSTR(&connection), NULL, NULL, adConnectUnspecified );
++        if (FAILED(hr)) { _Connection_Release( conn ); return hr; }
++        break;
++    default:
++        FIXME( "unsupported connection %s\n", debugstr_variant(&connection) );
++        return MAKE_ADO_HRESULT( adErrInvalidConnection );
++    }
++    hr = command_putref_ActiveConnection( iface, conn );
++    _Connection_Release( conn );
++    return hr;
+ }
+ 
+ static HRESULT WINAPI command_get_CommandText( _Command *iface, BSTR *text )
+@@ -437,33 +542,243 @@
+ 
+ static HRESULT WINAPI command_get_CommandTimeout( _Command *iface, LONG *timeout )
+ {
+-    FIXME( "%p, %p\n", iface, timeout );
+-    return E_NOTIMPL;
++    struct command *command = impl_from_Command( iface );
++    TRACE( "%p, %p\n", iface, timeout );
++    if (!timeout) return E_POINTER;
++    *timeout = command->timeout;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI command_put_CommandTimeout( _Command *iface, LONG timeout )
+ {
+-    FIXME( "%p, %ld\n", iface, timeout );
+-    return E_NOTIMPL;
++    struct command *command = impl_from_Command( iface );
++    TRACE( "%p, %ld\n", iface, timeout );
++    if (timeout < 0) return MAKE_ADO_HRESULT( adErrInvalidArgument );
++    command->timeout = timeout;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI command_get_Prepared( _Command *iface, VARIANT_BOOL *prepared )
+ {
+-    FIXME( "%p, %p\n", iface, prepared );
+-    return E_NOTIMPL;
++    struct command *command = impl_from_Command( iface );
++    TRACE( "%p, %p\n", iface, prepared );
++    if (!prepared) return E_POINTER;
++    *prepared = command->prepared;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI command_put_Prepared( _Command *iface, VARIANT_BOOL prepared )
+ {
+-    FIXME( "%p, %d\n", iface, prepared );
+-    return E_NOTIMPL;
++    struct command *command = impl_from_Command( iface );
++    TRACE( "%p, %d\n", iface, prepared );
++    command->prepared = prepared ? VARIANT_TRUE : VARIANT_FALSE;
++    return S_OK;
++}
++
++static const struct _CommandVtbl command_vtbl;
++
++/* Append a SQL literal for a parameter value. */
++static HRESULT append_literal( WCHAR **buf, size_t *len, size_t *size, const VARIANT *value );
++
++static HRESULT append( WCHAR **buf, size_t *len, size_t *size, const WCHAR *str, size_t n )
++{
++    if (*len + n + 1 > *size)
++    {
++        size_t new_size = max( *size * 2, *len + n + 64 );
++        WCHAR *tmp = realloc( *buf, new_size * sizeof(WCHAR) );
++        if (!tmp) return E_OUTOFMEMORY;
++        *buf = tmp; *size = new_size;
++    }
++    memcpy( *buf + *len, str, n * sizeof(WCHAR) );
++    *len += n;
++    (*buf)[*len] = 0;
++    return S_OK;
++}
++
++static HRESULT append_literal( WCHAR **buf, size_t *len, size_t *size, const VARIANT *value )
++{
++    const VARIANT *v = value;
++    VARIANT tmp;
++    HRESULT hr;
++
++    while (V_VT(v) == (VT_VARIANT | VT_BYREF)) v = V_VARIANTREF(v);
++    VariantInit( &tmp );
++
++    switch (V_VT(v) & ~VT_BYREF)
++    {
++    case VT_EMPTY:
++    case VT_NULL:
++    case VT_ERROR:
++        return append( buf, len, size, L"NULL", 4 );
++    case VT_BOOL:
++    {
++        VARIANT_BOOL b = (V_VT(v) & VT_BYREF) ? *V_BOOLREF(v) : V_BOOL(v);
++        return append( buf, len, size, b ? L"1" : L"0", 1 );
++    }
++    case VT_DATE:
++    {
++        SYSTEMTIME st;
++        WCHAR str[32];
++        DATE d = (V_VT(v) & VT_BYREF) ? *V_DATEREF(v) : V_DATE(v);
++        if (!VariantTimeToSystemTime( d, &st )) return E_INVALIDARG;
++        swprintf( str, ARRAY_SIZE(str), L"'%04u-%02u-%02u %02u:%02u:%02u'", st.wYear, st.wMonth, st.wDay,
++                  st.wHour, st.wMinute, st.wSecond );
++        return append( buf, len, size, str, wcslen(str) );
++    }
++    case VT_ARRAY | VT_UI1:
++    {
++        SAFEARRAY *sa = (V_VT(v) & VT_BYREF) ? *V_ARRAYREF(v) : V_ARRAY(v);
++        LONG lb = 0, ub = -1, i;
++        BYTE *data;
++        WCHAR hex[3];
++        if (sa) { SafeArrayGetLBound( sa, 1, &lb ); SafeArrayGetUBound( sa, 1, &ub ); }
++        if (FAILED(hr = append( buf, len, size, L"X'", 2 ))) return hr;
++        if (sa && SUCCEEDED(SafeArrayAccessData( sa, (void **)&data )))
++        {
++            for (i = 0; i <= ub - lb; i++)
++            {
++                swprintf( hex, ARRAY_SIZE(hex), L"%02x", data[i] );
++                if (FAILED(hr = append( buf, len, size, hex, 2 ))) break;
++            }
++            SafeArrayUnaccessData( sa );
++            if (FAILED(hr)) return hr;
++        }
++        return append( buf, len, size, L"'", 1 );
++    }
++    case VT_BSTR:
++    {
++        const WCHAR *p = (V_VT(v) & VT_BYREF) ? *V_BSTRREF(v) : V_BSTR(v);
++        if (FAILED(hr = append( buf, len, size, L"'", 1 ))) return hr;
++        for (; p && *p; p++)
++        {
++            if (*p == '\'' && FAILED(hr = append( buf, len, size, L"'", 1 ))) return hr;
++            if (FAILED(hr = append( buf, len, size, p, 1 ))) return hr;
++        }
++        return append( buf, len, size, L"'", 1 );
++    }
++    default:
++        /* numbers: invariant locale, so the decimal separator is always '.' */
++        hr = VariantChangeTypeEx( &tmp, v, MAKELCID(MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US), SORT_DEFAULT),
++                                  0, VT_BSTR );
++        if (FAILED(hr)) { FIXME( "unsupported parameter type %s\n", debugstr_variant(v) ); return hr; }
++        hr = append( buf, len, size, V_BSTR(&tmp), SysStringLen( V_BSTR(&tmp) ) );
++        VariantClear( &tmp );
++        return hr;
++    }
++}
++
++/* Builds the SQL text of a command with parameter values substituted for '?' markers (outside
++ * quoted strings), in order. Values passed to Execute() override the Parameters collection. */
++HRESULT command_get_sql( _Command *iface, VARIANT *values, BSTR *sql, _Connection **connection )
++{
++    struct command *command = impl_from_Command( iface );
++    VARIANT *args = NULL;
++    LONG nargs = 0, lb = 0, index = 0;
++    struct param_item *item;
++    struct list *cursor;
++    WCHAR *buf = NULL, quote = 0;
++    size_t len = 0, size = 0;
++    const WCHAR *p;
++    HRESULT hr = S_OK;
++    SAFEARRAY *sa = NULL;
++
++    if (iface->lpVtbl != &command_vtbl) return E_INVALIDARG;
++    if (!command->text) return MAKE_ADO_HRESULT( adErrNoCurrentRecord ); /* 3021-ish: no command text */
++
++    if (values && V_VT(values) == (VT_ARRAY | VT_VARIANT) && (sa = V_ARRAY(values)))
++    {
++        LONG ub;
++        SafeArrayGetLBound( sa, 1, &lb ); SafeArrayGetUBound( sa, 1, &ub );
++        nargs = ub - lb + 1;
++        SafeArrayAccessData( sa, (void **)&args );
++    }
++    else if (values && V_VT(values) == (VT_ARRAY | VT_VARIANT | VT_BYREF) && (sa = *V_ARRAYREF(values)))
++    {
++        LONG ub;
++        SafeArrayGetLBound( sa, 1, &lb ); SafeArrayGetUBound( sa, 1, &ub );
++        nargs = ub - lb + 1;
++        SafeArrayAccessData( sa, (void **)&args );
++    }
++
++    cursor = list_head( &command->parameters );
++    if (FAILED(hr = append( &buf, &len, &size, L"", 0 ))) goto done;
++    for (p = command->text; *p; p++)
++    {
++        if (quote)
++        {
++            if (*p == quote) quote = 0;
++        }
++        else if (*p == '\'' || *p == '"' || *p == '[' || *p == '`')
++        {
++            quote = (*p == '[') ? ']' : *p;
++        }
++        else if (*p == '?')
++        {
++            VARIANT value;
++            VariantInit( &value );
++            if (index < nargs && V_VT(&args[index]) != VT_ERROR)
++                VariantCopy( &value, &args[index] );
++            else if (cursor)
++            {
++                _Parameter *param;
++                item = LIST_ENTRY( cursor, struct param_item, entry );
++                if (item->param && SUCCEEDED(IDispatch_QueryInterface( item->param, &IID__Parameter, (void **)&param )))
++                {
++                    _Parameter_get_Value( param, &value );
++                    _Parameter_Release( param );
++                }
++            }
++            if (cursor) cursor = list_next( &command->parameters, cursor );
++            index++;
++            TRACE( "parameter %ld = %s\n", index, debugstr_variant(&value) );
++            hr = append_literal( &buf, &len, &size, &value );
++            VariantClear( &value );
++            if (FAILED(hr)) goto done;
++            continue;
++        }
++        if (FAILED(hr = append( &buf, &len, &size, p, 1 ))) goto done;
++    }
++    if (!(*sql = SysAllocString( buf ))) hr = E_OUTOFMEMORY;
++    TRACE( "sql %s\n", debugstr_w(*sql) );
++    if (connection)
++    {
++        *connection = command->connection;
++        if (*connection) _Connection_AddRef( *connection );
++    }
++done:
++    if (args) SafeArrayUnaccessData( sa );
++    free( buf );
++    return hr;
+ }
+ 
+ static HRESULT WINAPI command_Execute( _Command *iface, VARIANT *affected, VARIANT *parameters,
+                                        LONG options, _Recordset **recordset )
+ {
+-    FIXME( "%p, %p, %p, %ld, %p\n", iface, affected, parameters, options, recordset );
+-    return E_NOTIMPL;
++    struct command *command = impl_from_Command( iface );
++    _Recordset *rs;
++    VARIANT source, active;
++    BSTR sql;
++    HRESULT hr;
++
++    TRACE( "%p, %p, %p, %ld, %p\n", iface, affected, parameters, options, recordset );
++
++    if (recordset) *recordset = NULL;
++    if (!command->connection) return MAKE_ADO_HRESULT( adErrInvalidConnection );
++    if (command->type == adCmdStoredProc) FIXME( "stored procedures are executed as plain text\n" );
++
++    if (FAILED(hr = command_get_sql( iface, parameters, &sql, NULL ))) return hr;
++    if (FAILED(hr = Recordset_create( (void **)&rs ))) { SysFreeString( sql ); return hr; }
++
++    V_VT(&source) = VT_BSTR; V_BSTR(&source) = sql;
++    V_VT(&active) = VT_DISPATCH; V_DISPATCH(&active) = (IDispatch *)command->connection;
++    hr = _Recordset_Open( rs, source, active, adOpenForwardOnly, adLockReadOnly, options );
++    SysFreeString( sql );
++    if (FAILED(hr)) { _Recordset_Release( rs ); return hr; }
++
++    if (affected) { V_VT(affected) = VT_I4; V_I4(affected) = -1; }
++    if (recordset && !(options & adExecuteNoRecords)) *recordset = rs;
++    else _Recordset_Release( rs );
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI parameter_QueryInterface(_Parameter *iface, REFIID riid, void **obj)
+@@ -641,29 +956,35 @@
+ static HRESULT WINAPI parameter_put_Precision(_Parameter *iface, unsigned char precision)
+ {
+     struct parameter *parameter = impl_from_Parameter( iface );
+-    FIXME("%p, %d\n", parameter, precision);
+-    return E_NOTIMPL;
++    TRACE("%p, %d\n", parameter, precision);
++    parameter->precision = precision;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI parameter_get_Precision(_Parameter *iface, unsigned char *precision)
+ {
+     struct parameter *parameter = impl_from_Parameter( iface );
+-    FIXME("%p, %p\n", parameter, precision);
+-    return E_NOTIMPL;
++    TRACE("%p, %p\n", parameter, precision);
++    if (!precision) return E_POINTER;
++    *precision = parameter->precision;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI parameter_put_NumericScale(_Parameter *iface, unsigned char scale)
+ {
+     struct parameter *parameter = impl_from_Parameter( iface );
+-    FIXME("%p, %d\n", parameter, scale);
+-    return E_NOTIMPL;
++    TRACE("%p, %d\n", parameter, scale);
++    parameter->scale = scale;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI parameter_get_NumericScale(_Parameter *iface, unsigned char *scale)
+ {
+     struct parameter *parameter = impl_from_Parameter( iface );
+-    FIXME("%p, %p\n", parameter, scale);
+-    return E_NOTIMPL;
++    TRACE("%p, %p\n", parameter, scale);
++    if (!scale) return E_POINTER;
++    *scale = parameter->scale;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI parameter_put_Size(_Parameter *iface, ADO_LONGPTR size)
+@@ -692,15 +1013,18 @@
+ static HRESULT WINAPI parameter_get_Attributes(_Parameter *iface, LONG *attrs)
+ {
+     struct parameter *parameter = impl_from_Parameter( iface );
+-    FIXME("%p, %p\n", parameter, attrs);
+-    return E_NOTIMPL;
++    TRACE("%p, %p\n", parameter, attrs);
++    if (!attrs) return E_POINTER;
++    *attrs = parameter->attrs;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI parameter_put_Attributes(_Parameter *iface, LONG attrs)
+ {
+     struct parameter *parameter = impl_from_Parameter( iface );
+-    FIXME("%p, %ld\n", parameter, attrs);
+-    return E_NOTIMPL;
++    TRACE("%p, %ld\n", parameter, attrs);
++    parameter->attrs = attrs;
++    return S_OK;
+ }
+ 
+ static const _ParameterVtbl parameter_vtbl =
+@@ -747,6 +1071,9 @@
+     parameter->datatype = type;
+     parameter->direction = direction;
+     parameter->size = size;
++    parameter->attrs = 0x50; /* adParamSigned | adParamNullable */
++    parameter->precision = 0;
++    parameter->scale = 0;
+     VariantInit(&parameter->value);
+     VariantCopy(&parameter->value, &value);
+ 
+@@ -804,20 +1131,30 @@
+ 
+ static HRESULT WINAPI command_get_Name(_Command *iface, BSTR *name)
+ {
+-    FIXME( "%p, %p\n", iface, name );
+-    return E_NOTIMPL;
++    struct command *command = impl_from_Command( iface );
++    TRACE( "%p, %p\n", iface, name );
++    if (!name) return E_POINTER;
++    *name = command->name ? SysAllocString( command->name ) : SysAllocString( L"" );
++    return *name ? S_OK : E_OUTOFMEMORY;
+ }
+ 
+ static HRESULT WINAPI command_put_Name( _Command *iface, BSTR name )
+ {
+-    FIXME( "%p, %s\n", iface, debugstr_w(name) );
+-    return E_NOTIMPL;
++    struct command *command = impl_from_Command( iface );
++    BSTR copy = NULL;
++    TRACE( "%p, %s\n", iface, debugstr_w(name) );
++    if (name && !(copy = SysAllocString( name ))) return E_OUTOFMEMORY;
++    SysFreeString( command->name );
++    command->name = copy;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI command_get_State( _Command *iface, LONG *state )
+ {
+-    FIXME( "%p, %p\n", iface, state );
+-    return E_NOTIMPL;
++    TRACE( "%p, %p\n", iface, state );
++    if (!state) return E_POINTER;
++    *state = adStateClosed;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI command_Cancel( _Command *iface )
+@@ -852,14 +1189,19 @@
+ 
+ static HRESULT WINAPI command_put_NamedParameters( _Command *iface, VARIANT_BOOL parameters )
+ {
+-    FIXME( "%p, %d\n", iface, parameters );
+-    return E_NOTIMPL;
++    struct command *command = impl_from_Command( iface );
++    TRACE( "%p, %d\n", iface, parameters );
++    command->named_parameters = parameters ? VARIANT_TRUE : VARIANT_FALSE;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI command_get_NamedParameters( _Command *iface, VARIANT_BOOL *parameters )
+ {
+-    FIXME( "%p, %p\n", iface, parameters );
+-    return E_NOTIMPL;
++    struct command *command = impl_from_Command( iface );
++    TRACE( "%p, %p\n", iface, parameters );
++    if (!parameters) return E_POINTER;
++    *parameters = command->named_parameters;
++    return S_OK;
+ }
+ 
+ static const struct _CommandVtbl command_vtbl =
+@@ -963,6 +1305,10 @@
+     command->type = adCmdUnknown;
+     command->text = NULL;
+     command->connection = NULL;
++    command->named_parameters = VARIANT_FALSE;
++    command->prepared = VARIANT_FALSE;
++    command->timeout = 30;
++    command->name = NULL;
+     list_init(&command->parameters);
+     command->ref = 1;
+ 
+--- a/dlls/msado15/connection.c
++++ b/dlls/msado15/connection.c
+@@ -64,6 +64,10 @@
+     BOOL                      dso_initialized;
+     IDBInitialize            *dso;
+     struct connection_point   cp_connev;
++    IsolationLevelEnum        isolation;
++    LONG                      attributes;
++    BSTR                      default_db;
++    LONG                      trans_level;
+ };
+ 
+ static inline struct connection *impl_from_Connection( _Connection *iface )
+@@ -113,6 +117,7 @@
+         _Connection_Close( iface );
+         free( connection->cp_connev.sinks );
+         free( connection->provider );
++        SysFreeString( connection->default_db );
+         free( connection->datasource );
+         free( connection );
+     }
+@@ -366,22 +371,60 @@
+     return hr;
+ }
+ 
++static HRESULT connection_exec_simple( _Connection *iface, const WCHAR *sql )
++{
++    _Recordset *rs = NULL;
++    BSTR str = SysAllocString( sql );
++    HRESULT hr;
++
++    if (!str) return E_OUTOFMEMORY;
++    hr = _Connection_Execute( iface, str, NULL, adExecuteNoRecords, &rs );
++    SysFreeString( str );
++    if (rs) _Recordset_Release( rs );
++    return hr;
++}
++
+ static HRESULT WINAPI connection_BeginTrans( _Connection *iface, LONG *transaction_level )
+ {
+-    FIXME( "%p, %p\n", iface, transaction_level );
+-    return E_NOTIMPL;
++    struct connection *connection = impl_from_Connection( iface );
++    HRESULT hr;
++
++    TRACE( "%p, %p\n", iface, transaction_level );
++
++    if (connection->state == adStateClosed) return MAKE_ADO_HRESULT( adErrObjectClosed );
++    if (connection->trans_level)
++    {
++        FIXME( "nested transactions not supported\n" );
++        return MAKE_ADO_HRESULT( adErrFeatureNotAvailable );
++    }
++    if (FAILED(hr = connection_exec_simple( iface, L"BEGIN TRANSACTION" ))) return hr;
++    connection->trans_level = 1;
++    if (transaction_level) *transaction_level = 1;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI connection_CommitTrans( _Connection *iface )
+ {
+-    FIXME( "%p\n", iface );
+-    return E_NOTIMPL;
++    struct connection *connection = impl_from_Connection( iface );
++    HRESULT hr;
++    TRACE( "%p\n", iface );
++    if (connection->state == adStateClosed) return MAKE_ADO_HRESULT( adErrObjectClosed );
++    if (!connection->trans_level) return MAKE_ADO_HRESULT( adErrIllegalOperation );
++    if (FAILED(hr = connection_exec_simple( iface, L"COMMIT" ))) return hr;
++    connection->trans_level = 0;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI connection_RollbackTrans( _Connection *iface )
+ {
+-    FIXME( "%p\n", iface );
+-    return E_NOTIMPL;
++    struct connection *connection = impl_from_Connection( iface );
++    HRESULT hr;
++    TRACE( "%p\n", iface );
++    if (connection->state == adStateClosed) return MAKE_ADO_HRESULT( adErrObjectClosed );
++    if (!connection->trans_level) return MAKE_ADO_HRESULT( adErrIllegalOperation );
++    if (FAILED(hr = connection_exec_simple( iface, L"ROLLBACK" ))) return hr;
++    connection->trans_level = 0;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI connection_Open( _Connection *iface, BSTR connect_str, BSTR userid, BSTR password,
+@@ -449,38 +492,56 @@
+ 
+ static HRESULT WINAPI connection_get_DefaultDatabase( _Connection *iface, BSTR *str )
+ {
+-    FIXME( "%p, %p\n", iface, str );
+-    return E_NOTIMPL;
++    struct connection *connection = impl_from_Connection( iface );
++    TRACE( "%p, %p\n", iface, str );
++    if (!str) return E_POINTER;
++    *str = SysAllocString( connection->default_db ? connection->default_db : L"" );
++    return *str ? S_OK : E_OUTOFMEMORY;
+ }
+ 
+ static HRESULT WINAPI connection_put_DefaultDatabase( _Connection *iface, BSTR str )
+ {
+-    FIXME( "%p, %s\n", iface, debugstr_w(str) );
+-    return E_NOTIMPL;
++    struct connection *connection = impl_from_Connection( iface );
++    BSTR copy = NULL;
++    TRACE( "%p, %s\n", iface, debugstr_w(str) );
++    if (str && !(copy = SysAllocString( str ))) return E_OUTOFMEMORY;
++    SysFreeString( connection->default_db );
++    connection->default_db = copy;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI connection_get_IsolationLevel( _Connection *iface, IsolationLevelEnum *level )
+ {
+-    FIXME( "%p, %p\n", iface, level );
+-    return E_NOTIMPL;
++    struct connection *connection = impl_from_Connection( iface );
++    TRACE( "%p, %p\n", iface, level );
++    if (!level) return E_POINTER;
++    *level = connection->isolation;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI connection_put_IsolationLevel( _Connection *iface, IsolationLevelEnum level )
+ {
+-    FIXME( "%p, %d\n", iface, level );
+-    return E_NOTIMPL;
++    struct connection *connection = impl_from_Connection( iface );
++    TRACE( "%p, %d\n", iface, level );
++    connection->isolation = level;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI connection_get_Attributes( _Connection *iface, LONG *attr )
+ {
+-    FIXME( "%p, %p\n", iface, attr );
+-    return E_NOTIMPL;
++    struct connection *connection = impl_from_Connection( iface );
++    TRACE( "%p, %p\n", iface, attr );
++    if (!attr) return E_POINTER;
++    *attr = connection->attributes;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI connection_put_Attributes( _Connection *iface, LONG attr )
+ {
+-    FIXME( "%p, %ld\n", iface, attr );
+-    return E_NOTIMPL;
++    struct connection *connection = impl_from_Connection( iface );
++    TRACE( "%p, %ld\n", iface, attr );
++    connection->attributes = attr;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI connection_get_CursorLocation( _Connection *iface, CursorLocationEnum *cursor_loc )
+@@ -1072,6 +1133,7 @@
+     }
+     connection->mode = adModeUnknown;
+     connection->location = adUseServer;
++    connection->isolation = adXactCursorStability;
+     connection->session = NULL;
+     connection->dso = NULL;
+ 
+--- a/dlls/msado15/recordset.c
++++ b/dlls/msado15/recordset.c
+@@ -2760,6 +2760,32 @@
+ 
+     if (recordset->state == adStateOpen) return MAKE_ADO_HRESULT( adErrObjectOpen );
+ 
++    if ((V_VT(&source) == VT_DISPATCH || V_VT(&source) == VT_UNKNOWN) && V_UNKNOWN(&source))
++    {
++        _Command *command;
++        _Connection *conn = NULL;
++        BSTR sql;
++
++        if (SUCCEEDED(IUnknown_QueryInterface( V_UNKNOWN(&source), &IID__Command, (void **)&command )))
++        {
++            hr = command_get_sql( command, NULL, &sql, &conn );
++            _Command_Release( command );
++            if (FAILED(hr)) return hr;
++            if (conn && (V_VT(&active_connection) == VT_EMPTY ||
++                         (V_VT(&active_connection) == VT_ERROR && V_ERROR(&active_connection) == DISP_E_PARAMNOTFOUND)))
++            {
++                V_VT(&active_connection) = VT_DISPATCH;
++                V_DISPATCH(&active_connection) = (IDispatch *)conn;
++            }
++            V_VT(&source) = VT_BSTR;
++            V_BSTR(&source) = sql;
++            hr = recordset_Open( iface, source, active_connection, cursor_type, lock_type, options );
++            SysFreeString( sql );
++            if (conn) _Connection_Release( conn );
++            return hr;
++        }
++    }
++
+     if (V_VT(&active_connection) != VT_ERROR || V_ERROR(&active_connection) != DISP_E_PARAMNOTFOUND)
+     {
+         hr = _Recordset_put_ActiveConnection( iface, active_connection );
+--- a/dlls/msado15/msado15_private.h
++++ b/dlls/msado15/msado15_private.h
+@@ -28,6 +28,7 @@
+ 
+ HRESULT create_client_cursor( int, const DBCOLUMNINFO *, IUnknown ** );
+ HRESULT create_server_cursor( IUnknown *, IUnknown ** );
++HRESULT command_get_sql( _Command *, VARIANT *, BSTR *, _Connection ** );
+ 
+ typedef enum tid_t {
+     ADORecordsetConstruction_tid,
