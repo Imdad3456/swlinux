@@ -10,7 +10,7 @@ RT_TB="${1:?runtime tarball}"; SETUP="${2:-$HOME/Downloads/SolidWorksSetup.exe}"
 REAL_HOME="$HOME"; T="$REAL_HOME/.local/share/swlinux-itest"; rm -rf "$T"; mkdir -p "$T/home"
 export HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" XDG_DATA_HOME="$T/home/.local/share" XDG_CACHE_HOME="$REAL_HOME/.cache"
 export SW_HOME="$T/home/.local/share/solidworks-wine"; unset SW_PREFIX SW_RUNTIME SW_STATE
-P=0; F=0; LOG="$HERE/logs/install-itest-$(date +%Y%m%d-%H%M%S).txt"
+mkdir -p "$HERE/logs"; P=0; F=0; LOG="$HERE/logs/install-itest-$(date +%Y%m%d-%H%M%S).txt"
 t() { local name="$1"; shift; local s=$(date +%s)
       if "$@" >>"$LOG" 2>&1; then echo "PASS $name ($(( $(date +%s)-s ))s)"; P=$((P+1)); else echo "FAIL $name ($(( $(date +%s)-s ))s) — see $LOG"; F=$((F+1)); fi; }
 nodialog() { [ -z "$(timeout 60 "$SW_HOME/bin/sw-env.sh" wine "$HERE/tools/bin/winlist.exe" 2>/dev/null | tr -d '\r')" ]; }

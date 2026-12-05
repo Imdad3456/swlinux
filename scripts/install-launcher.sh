@@ -33,6 +33,9 @@ for f in "$@"; do
   case "$f" in file://*) f="$(python3 -I -c 'import sys,urllib.parse;print(urllib.parse.unquote(sys.argv[1][7:]))' "$f")";; esac
   args+=("$("$W" winepath -w "$f")")
 done
+# Neutral working directory: Wine programs may write files (e.g. recent-document shortcuts) into the cwd;
+# never let that be the user's home or a project folder.
+cd "$("$W" bash -c 'echo $WINEPREFIX')/drive_c" 2>/dev/null || true
 if [ "${SW_LOG:-0}" = 1 ]; then
   LOG="$(dirname "$BIN")/logs/solidworks-$(date +%Y%m%d-%H%M%S).log"
   WINEDEBUG="${WINEDEBUG:-err+all,warn+module}" exec "$W" wine "$EXE" "${args[@]}" >"$LOG" 2>&1

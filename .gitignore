@@ -5,3 +5,4 @@ prefix/
 !tools/bin/*.exe
 secrets*
 .env
+*.lnk
