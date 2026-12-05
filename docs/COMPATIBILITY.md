@@ -12,12 +12,12 @@ Only one machine has been tested so far (below). Everything else is a prediction
 | Desktop | KDE Plasma, Wayland session, Wine via XWayland |
 | CPU / RAM | AMD BC-250 (6c/12t), 14 GiB |
 | GPU | AMD BC-250 (RDNA2, gfx1013), Mesa 26.3.1 radeonsi, OpenGL 4.6 |
-| Runtime | pinned `wine-11.23-sw3` (Wine 11.23 + staging + 7 patches + glibc shim); legacy: Arch wine-staging 11.23 + overlays |
+| Runtime | pinned `wine-11.23-sw4` (Wine 11.23 + staging + 10 patches + glibc shim); legacy: Arch wine-staging 11.23 + overlays |
 | SOLIDWORKS | 2026 SP5.2 Student Edition (serial, online activation) |
 
 ## Distributions
 
-The pinned runtime (sw3) needs **glibc ≥ 2.35** (built on glibc 2.44; `tools/glibc-compat/isoc23.c` replaces the
+The pinned runtime (sw4) needs **glibc ≥ 2.35** (built on glibc 2.44; `tools/glibc-compat/isoc23.c` replaces the
 `__isoc23_*` symbols that glibc 2.38+ headers introduce, so older distributions can run it). Host libraries it loads:
 X11 (libX11, Xext, Xrandr, Xcomposite, Xcursor, Xi), FreeType, Fontconfig, GnuTLS, libGL/libEGL, Vulkan loader.
 

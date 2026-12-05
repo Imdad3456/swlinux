@@ -25,7 +25,7 @@ Or start **SOLIDWORKS Linux Setup** from the application menu for the graphical 
 
 | Layer | What |
 |---|---|
-| Runtime | `wine-11.23-sw3`: Wine 11.23 + wine-staging + 7 patches below + glibc-2.35 compatibility shim, built by `scripts/build-runtime.sh`, kept per version under `runtimes/`, switchable without reinstalling SOLIDWORKS |
+| Runtime | `wine-11.23-sw4`: Wine 11.23 + wine-staging + 10 patches below + glibc-2.35 compatibility shim, built by `scripts/build-runtime.sh`, kept per version under `runtimes/`, switchable without reinstalling SOLIDWORKS |
 | Wrapper | `scripts/sw-env.sh`: isolated prefix, settings, GPU selection, bubblewrap namespace hiding `/dev/ntsync` |
 | Prefix | Windows 11, .NET 4.8, VC++ native, fonts, WebView2 (Installation Manager UI), registry fixes (`scripts/setup-prefix.sh`) |
 | Install | Installation Manager for serial/products/prerequisites, then direct MSI install with Wine workarounds (`scripts/install-sw-msi.sh`, `install-extra-msi.sh`) |
@@ -39,7 +39,10 @@ Or start **SOLIDWORKS Linux Setup** from the application menu for the graphical 
 4. **msado15** — `Open("")` uses the ConnectionString property (CAM database).
 5. **msdasql** — no `DSN=(null)` for DSN-less connections (CAM database).
 6. **windowscodecs** — cache WIC component enumeration (first document open 13.7 s → ~8 s).
-7. **win32u** (staging) — no `WM_CAPTURECHANGED` to the window keeping capture (PropertyManager OK button; bug 27403).
+7. **msdasql** — implement rowsets, accessors and row retrieval for CAM; initialize command properties and free statement handles.
+8. **msado15** — implement CAM's ADO command, parameter and transaction paths and preserve ownership of by-reference values.
+9. **win32u** — keep maximized resizable custom-frame windows out of fullscreen mode.
+10. **win32u** (staging) — no `WM_CAPTURECHANGED` to the window keeping capture (PropertyManager OK button; bug 27403).
 
 ## Commands
 
