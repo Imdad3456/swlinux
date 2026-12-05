@@ -32,11 +32,11 @@ stage_sldim() {
   echo ">>> eDrawings, File Utilities) > Download and install. If it crashes after the download, this"
   echo ">>> stage restarts it from the download folder. Expect 'Unzip failed' at the end: click OK, Finish."
   "$HERE/scripts/run-sldim.sh"
-  read -rp "Press Enter when the Installation Manager has finished or crashed... "
-  if [ -f "$DL/sldim/sldIM.exe" ] && ! find "$HOME/.local/share/solidworks-wine/prefix/drive_c/Program Files/Microsoft Visual Studio"* -maxdepth 0 >/dev/null 2>&1; then
-    SW_DEPLOY_ONLY=1 "$HERE/scripts/build-wine-patches.sh"
+  read -rp "Did the Installation Manager crash after downloading, before installing? [y/N] " a
+  if [[ "$a" =~ ^[Yy] ]]; then
+    SW_DEPLOY_ONLY=1 "$HERE/scripts/build-wine-patches.sh"   # patched wininet next to the downloaded sldIM
     "$HERE/scripts/run-sldim.sh" 'C:\users\'"$USER"'\Downloads\SOLIDWORKS Downloads\SOLIDWORKS 2026 SP05.2\sldim\sldIM.exe'
-    read -rp "Press Enter when the second Installation Manager pass shows 'Unzip failed' and is closed... "
+    read -rp "Press Enter after this pass ends ('Unzip failed' is expected) and is closed... "
   fi
   "$HERE/scripts/sw-env.sh" wineserver -k || true
 }
