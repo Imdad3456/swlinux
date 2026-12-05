@@ -7,7 +7,7 @@ unless marked otherwise.
 
 - Legitimate Student license only. Never bypass licensing/activation. Never print, log or commit the serial,
   e-mail or tokens. **SOLIDWORKS crash reports contain the serial** (`AppData/Local/SolidWorks/CXRS/*.xml`,
-  `SolidWorksPerformance.log` inside `CXPA/*.zip`): `grep -v -i serial` when reading, never copy them into the repo.
+  `SolidWorksPerformance.log` inside `CXPA/*.zip`). Never copy crash reports, including in backups or diagnostics.
 - Ask before sudo / system-wide changes. The owner installs packages himself.
 - Experiments on the clone prefix, not the main install. Back up before changing the main install.
 - Don't call something working until tested. Revert regressions. Benchmark performance changes.
@@ -37,7 +37,8 @@ unless marked otherwise.
 - Confirmed by the owner today: CAM loads and works; Simplified Interface setting persists; window can be
   restored/resized (fullscreen lock fixed).
 - Hidden validation of the DLL set (before 0009): core 11/11, features 7/7 (+3 skips by design), add-ins 11/11,
-  CAM with a document open, ADO/ODBC 47 checks. Full clone rerun with 0009 (sw4pre3): core 11/11, features 7/7 (+3 skips), add-ins 11/11, CAM loaded with a part open and stayed up for 60 s, ADO/ODBC 47/47.
+  CAM with a document open, ADO/ODBC 47 checks. Full clone rerun with 0009 (sw4pre3):
+  core 11/11, features 7/7 (+3 skips), add-ins 11/11, CAM loaded with a part open and stayed up for 60 s, ADO/ODBC 47/47.
 
 ## Today's fixes (patches/wine/)
 

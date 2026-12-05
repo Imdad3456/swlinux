@@ -18,11 +18,33 @@ copy_tree() {  # src dst : reflink when the filesystem supports it
   else rm -rf "$2"; cp -a "$1" "$2"; echo "  $(basename "$1"): full copy"; fi
 }
 
+copy_prefix() {
+  local src="$1" dst="$2" report
+  report=$(find "$src" \( -iname cxrs -o -iname cxpa -o -iname solidworksperformance.log \) -print -quit)
+  if [ -z "$report" ]; then
+    copy_tree "$src" "$dst"
+    return
+  fi
+  mkdir -p "$dst"
+  if command -v rsync >/dev/null; then
+    rsync -aHAX --exclude='[Cc][Xx][Rr][Ss]' --exclude='[Cc][Xx][Pp][Aa]' \
+      --exclude='[Ss]olid[Ww]orks[Pp]erformance.log' "$src/" "$dst/"
+  else
+    tar -C "$src" --ignore-case --exclude=cxrs --exclude=cxpa --exclude=solidworksperformance.log -cf - . |
+      tar -C "$dst" -xf -
+  fi
+  echo "  prefix: copied with crash reports excluded"
+}
+
 case "${1:-}" in
   create)
     name="$(date +%Y%m%d-%H%M%S)${2:+-$2}"; dst="$BK/$name"; mkdir -p "$dst"
     stop_wine
-    for i in "${ITEMS[@]}"; do [ -e "$STATE/$i" ] && copy_tree "$STATE/$i" "$dst/$i"; done
+    for i in "${ITEMS[@]}"; do
+      [ -e "$STATE/$i" ] || continue
+      if [ "$i" = prefix ]; then copy_prefix "$STATE/$i" "$dst/$i"
+      else copy_tree "$STATE/$i" "$dst/$i"; fi
+    done
     { echo "created=$(date -Is)"; echo "label=${2:-}"
       echo "wine=$(SW_PREFIX="$STATE/prefix" "$W" wine --version 2>/dev/null)"
       [ -L "$STATE/runtime-current" ] && echo "runtime=$(readlink "$STATE/runtime-current")"; } > "$dst/MANIFEST"
@@ -37,7 +59,9 @@ case "${1:-}" in
     stop_wine
     for i in "${ITEMS[@]}"; do
       [ -e "$src/$i" ] || continue
-      rm -rf "$STATE/$i.restoring"; copy_tree "$src/$i" "$STATE/$i.restoring"
+      rm -rf "$STATE/$i.restoring"
+      if [ "$i" = prefix ]; then copy_prefix "$src/$i" "$STATE/$i.restoring"
+      else copy_tree "$src/$i" "$STATE/$i.restoring"; fi
       rm -rf "$STATE/$i"; mv "$STATE/$i.restoring" "$STATE/$i"
     done
     echo "restored $2 (previous state saved as *-pre-restore)"
