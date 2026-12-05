@@ -40,9 +40,9 @@ static BOOL CALLBACK findtext(HWND h, LPARAM l)
     lstrcpynW(lt, t, 256); CharLowerW(lt); lstrcpynW(ln, needle, 128); CharLowerW(ln);
     if (!t[0] || !wcsstr(lt, ln)) return TRUE;
     GetWindowRect(h, &r); GetWindowRect(p, &pr);
-    wprintf(L"%p %ls \"%ls\" visible=%d style=%08lx rect=%ld,%ld-%ld,%ld parent=%p parentrect=%ld,%ld-%ld,%ld parentvisible=%d\n",
+    wprintf(L"%p %ls \"%ls\" visible=%d style=%08lx rect=%ld,%ld-%ld,%ld parent=%p parentrect=%ld,%ld-%ld,%ld parentvisible=%d parentstyle=%08lx\n",
             h, cl, t, IsWindowVisible(h), (long)GetWindowLongW(h, GWL_STYLE), r.left, r.top, r.right, r.bottom,
-            p, pr.left, pr.top, pr.right, pr.bottom, IsWindowVisible(p));
+            p, pr.left, pr.top, pr.right, pr.bottom, IsWindowVisible(p), (long)GetWindowLongW(p, GWL_STYLE));
     return TRUE;
 }
 

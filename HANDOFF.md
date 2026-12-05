@@ -169,3 +169,51 @@ Earlier patches 0001–0006 and staging 0001 are described in README.md.
 - Motion freeze: `tests/addin-hang/hang.cs` with cmotionsw.dll (load Motion, open/rebuild/close part + assembly)
   3 rounds on sw6test, hidden: no freeze, UI thread 0 % after closing the documents. Earlier the same scenario hung
   in sldanimateu's window-list walk; plausibly helped by patch 0010, but not proven - keep watching.
+
+## Handoff 2026-12-05 late (Claude -> next agent): owner's priorities now
+The owner wants it to look and behave like original SOLIDWORKS (modern theme back), shadows fixed, and
+**SOLIDWORKS Electrical** running. Main install: runtime `wine-11.23-sw6pre`, ThemeActive=0 (classic workaround).
+
+### 1. Modern theme / invisible checkboxes - almost solved
+- **Proven cause:** comctl32_v6 `CB_ThemedPaint` calls `DrawThemeParentBackground(hwnd, hdc, NULL)`; with that call
+  skipped (debug runtime `wine-11.23-thdbg`, env `CB_NO_PARENT_BG=1`, test prefix `prefix-rt2` = copy of backup
+  `*-pre-sw5` with ThemeActive=1) the Fillet PropertyManager shows all checkboxes/radios **with the modern theme**
+  (screens: `/tmp/claude-1000/theme-ab.png`, left = fixed). Normal path = blank.
+- Ruled out: parent over-painting (parent 0x20e26 style 0x52000044 has WS_CLIPCHILDREN), custom-draw skips (cdrf 0),
+  wrong DC (OBJ_DC, correct origin), dark mode.
+- **Next step (not yet built):** Wine's `DrawThemeParentBackground` (dlls/uxtheme/draw.c) sends WM_ERASEBKGND +
+  WM_PRINTCLIENT to the parent with the child's DC and restores only the viewport origin (clip only when prc != NULL;
+  checkboxes pass NULL). SOLIDWORKS' parent very likely leaves DC state changed (clip region / map mode / etc.), so
+  the button's own drawing is lost. Fix candidate: wrap the body in `int saved = SaveDC(hdc); ... RestoreDC(hdc, saved);`
+  (Windows behaves as if the DC state is preserved). Build `make -C $SW_HOME/src/runtime/build dlls/uxtheme/all`,
+  copy `dlls/uxtheme/x86_64-windows/uxtheme.dll` (+ i386) into a reflink copy of `wine-11.23-sw6test`, run
+  `/tmp/claude-1000/theme-test.sh` (TAG=..., uses prefix-rt2, display :78; script is in /tmp - recreate from
+  `/tmp/claude-1000/cbdbg.sh` if gone) and look at the screenshot crop around the Fillet PropertyManager.
+  If it works: patch 0012 (uxtheme), validate (`tests/validate-runtime.sh` on the clone), then set ThemeActive=1 on the
+  main prefix and remove the ThemeActive=0 line from `scripts/setup-prefix.sh`. Message spy log of one run:
+  `/tmp/claude-1000/cbdbg.log` (+message, 116 MB) if you want to see exactly what the parent does on WM_PRINTCLIENT.
+- Debug artifacts to delete afterwards: runtimes `wine-11.23-{cbdbg,thdbg,sizedbg}`, `prefix-rt2`.
+
+### 2. Shadows In Shaded Mode (smeared) - not started
+Only on the real GPU (radeonsi); the hidden display uses llvmpipe. Needs an apitrace capture on the owner's desktop
+(SW_LOG-style launch with apitrace wrapper or `WINEDEBUG=+opengl` around the shadow pass). Workaround: shadows off,
+Ambient Occlusion on.
+
+### 3. SOLIDWORKS Electrical - plan, not started
+Electrical needs Microsoft SQL Server (Express) for its collaborative database; SQL Server inside Wine is not viable.
+Plan: run Microsoft's official **SQL Server for Linux** natively in a container (podman/docker; owner must install
+with sudo: e.g. `sudo pacman -S podman`), `mcr.microsoft.com/mssql/server:2022-latest` with a local-only port
+(`-p 127.0.0.1:1433:1433`) and a strong SA password chosen by the owner (never log it). Then select Electrical in the
+Installation Manager (sldIM via `scripts/run-sldim.sh`) and choose "use an existing SQL Server instance"
+(127.0.0.1,1433). Expect further Wine gaps (Electrical uses ADO/ODBC to SQL Server - patches 0007/0008 cover MSDASQL
+only; it may use SQLOLEDB/MSOLEDBSQL native providers which Wine does not have - check early).
+
+### 4. Still owed
+- From-source runtime build: `RUNTIME_REV=6`, patches 0001-0011 (+0012 theme if done), then release package.
+- Panel snapping: treated as SOLIDWORKS behaviour (Wine delivers every drag event).
+- Framework laptop: model/CPU/GPU/distro unknown; owner must deactivate the Student license on this PC first
+  (Help > Licenses > Deactivate) before activating there.
+- BMP export fails (err 256) - PNG/JPG work. Not investigated.
+- Pitfalls: see top of this file; never `wineserver -k` the main prefix while SOLIDWORKS runs (use
+  `wineboot --shutdown`); don't edit scripts that a running job executes; `grep` into files buffers - avoid pipes
+  when waiting for "READY" lines.
