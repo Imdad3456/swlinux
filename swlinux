@@ -26,7 +26,19 @@ pause_msg() {  # wait for the user: terminal prompt, or a dialog when run from s
 }
 mark()  { mkdir -p "$SW_HOME"; grep -qx "$1" "$STATEFILE" 2>/dev/null || echo "$1" >> "$STATEFILE"; }
 done_() { grep -qx "$1" "$STATEFILE" 2>/dev/null; }
-swpid() { for p in $(pgrep -if 'SLDWORKS.exe' 2>/dev/null); do case "$(tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null)" in C:*) echo "$p";; esac; done | head -1; }
+swpid() {
+  local pid prefix
+  for pid in $(pgrep -if 'SLDWORKS.exe' 2>/dev/null); do
+    case "$(tr '\0' ' ' 2>/dev/null < "/proc/$pid/cmdline")" in
+      C:*)
+        prefix=$(tr '\0' '\n' 2>/dev/null < "/proc/$pid/environ" | sed -n 's/^WINEPREFIX=//p')
+        if [[ $prefix == "$SW_HOME/prefix" || $prefix == "${SW_PREFIX:-$SW_HOME/prefix}" ]]; then
+          echo "$pid"
+          return 0
+        fi ;;
+    esac
+  done
+}
 
 # ---------------------------------------------------------------- distribution / hardware detection
 detect_distro() {

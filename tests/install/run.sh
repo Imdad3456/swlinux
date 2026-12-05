@@ -4,6 +4,8 @@
 # verify (partial), backup create/restore, settings, runtime switch, diagnose, uninstall --purge.
 # Does NOT install SOLIDWORKS itself (that needs your serial and the Installation Manager GUI).
 #   tests/install/run.sh <runtime-tarball> [SolidWorksSetup.exe]
+# With Xvfb, pass the desktop DISPLAY and XAUTHORITY via SW_INSTALL_CHECK_DISPLAY and
+# SW_INSTALL_CHECK_XAUTHORITY so only the read-only GPU check uses the hardware display.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
 RT_TB="${1:?runtime tarball}"; SETUP="${2:-$HOME/Downloads/SolidWorksSetup.exe}"
@@ -17,7 +19,8 @@ nodialog() { [ -z "$(timeout 60 "$SW_HOME/bin/sw-env.sh" wine "$HERE/tools/bin/w
 
 t "self-install"            "$HERE/swlinux" self-install
 SWL="$HOME/.local/bin/swlinux"
-t "check"                    "$SWL" check
+t "check"                    env "DISPLAY=${SW_INSTALL_CHECK_DISPLAY:-${DISPLAY:-}}" \
+                              "XAUTHORITY=${SW_INSTALL_CHECK_XAUTHORITY:-${XAUTHORITY:-}}" "$SWL" check
 t "runtime install (tarball)" "$SWL" runtime install "$RT_TB"
 t "runtime listed + current" bash -c '"$0" runtime list | grep -q "^\*"' "$SWL"
 t "prefix setup"             timeout 1800 "$SW_HOME/app/current/scripts/setup-prefix.sh"
