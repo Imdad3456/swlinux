@@ -128,7 +128,9 @@ cmd_runtime() {
       local old; old="$(readlink "$SW_HOME/runtime-current" 2>/dev/null || true)"
       "$W" wineserver -k 2>/dev/null || true
       ln -sfn "runtimes/$n" "$SW_HOME/runtime-current"
-      [ -d "$SW_HOME/prefix" ] && { "$W" wineboot -u >/dev/null 2>&1; "$W" wineserver -w 2>/dev/null || true; }
+      # mscoree/mshtml disabled: skip Wine's Mono/Gecko installers (the prefix has .NET 4.8; Gecko is already there)
+      [ -d "$SW_HOME/prefix" ] && { "$APP/scripts/clean-overlays.sh" >/dev/null 2>&1 || true
+        WINEDLLOVERRIDES="mscoree,mshtml=" "$W" wineboot -u >/dev/null 2>&1; "$W" wineserver -w 2>/dev/null || true; }
       echo "runtime: $n $( [ -n "$old" ] && echo "(was $(basename "$old"); 'swlinux runtime use $(basename "$old")' to go back)")" ;;
     system) [ -n "$(swpid)" ] && die "close SOLIDWORKS first"; rm -f "$SW_HOME/runtime-current"; echo "using system Wine (legacy mode)";;
     *) die "runtime list|install [tarball]|use <name>|system" ;;
@@ -211,7 +213,7 @@ cmd_repair() {
   echo "Repair: re-applying configuration (a backup is taken first)"
   "$APP/scripts/backup.sh" create pre-repair >/dev/null && ok "backup taken"
   "$W" wineserver -k 2>/dev/null
-  [ -x "$SW_HOME/runtime-current/bin/wine" ] && { "$W" wineboot -u >/dev/null 2>&1; ok "prefix updated for runtime"; }
+  [ -x "$SW_HOME/runtime-current/bin/wine" ] && { WINEDLLOVERRIDES="mscoree,mshtml=" "$W" wineboot -u >/dev/null 2>&1; ok "prefix updated for runtime"; }
   "$APP/scripts/setup-prefix.sh" >/dev/null 2>&1 && ok "prefix configuration" || fail "prefix configuration"
   [ -x "$SW_HOME/runtime-current/bin/wine" ] || { "$APP/scripts/build-wine-patches.sh" >/dev/null 2>&1 && ok "legacy overlays" || fail "legacy overlays"; }
   "$APP/scripts/register-addins.sh" >/dev/null 2>&1 && ok "add-in registration"
