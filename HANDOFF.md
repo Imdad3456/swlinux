@@ -58,9 +58,10 @@ Earlier patches 0001–0006 and staging 0001 are described in README.md.
    (all must pass), then with SOLIDWORKS closed: `swlinux backup create pre-sw4-final` and
    `swlinux runtime use wine-11.23-sw4`. Then `scripts/make-release.sh <runtime tarball>`, re-run
    `tests/install/run.sh` from the unpacked release (expect 18/18), `swlinux self-install`.
-2. **Ask the owner** whether clicks still get lost (needed clicking out/in of SOLIDWORKS) now that 0009 is in.
-   If yes: it is XWayland focus. Look at `_NET_WM_STATE` (`xprop`), `UseTakeFocus` (HKCU\Software\Wine\X11 Driver),
-   winex11 focus handling. `tools/bin/winlist.exe -v` prints active/focus/capture/menu state per thread.
+2. **Dropped clicks resolved.** The owner confirmed on 2026-12-05 that clicks work normally after patch 0009.
+   If it recurs, investigate XWayland focus via `_NET_WM_STATE` (`xprop`), `UseTakeFocus`
+   (HKCU\Software\Wine\X11 Driver), and winex11 focus handling. `tools/bin/winlist.exe -v` prints
+   active/focus/capture/menu state per thread.
 3. **Menus / UI feel laggy.** `tools/profile-hotspots.sh 40` (perf; the owner uses the menus while it samples).
    Finding so far: SOLIDWORKS' main thread is busy only ~16 % — it *waits*, mostly on wineserver round trips
    (`__wine_syscall_dispatcher`, `server_select`). Next: profile the main prefix's **wineserver process**
