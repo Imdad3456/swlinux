@@ -13,7 +13,7 @@ SRC="${1:-$HOME/Downloads/SOLIDWORKS Downloads/SOLIDWORKS 2026 SP05.2}"
 DATA="$SRC/swwi/data"
 PREFIX="$("$W" bash -c 'echo $WINEPREFIX')"
 TOOLS="$PREFIX/drive_c/swtools"
-INSTALLDIR_W='C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\'
+INSTALLDIR_W='C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS'  # no trailing backslash: it escapes the closing quote in Wine's msiexec
 INSTALLDIR_U="$PREFIX/drive_c/Program Files/SOLIDWORKS Corp/SOLIDWORKS"
 # Ask for the serial first (before logging starts) so the rest runs unattended.
 if [ -z "${SW_SERIAL:-}" ]; then
@@ -82,18 +82,21 @@ mkdir -p "$INSTALLDIR_U/spiop/files"
 du -sh "$INSTALLDIR_U/spiop/files"
 
 step "msiexec"
-# The serial is passed straight to msiexec as SOLIDWORKSSERIALNUMBER (never written to a file).
-# sldIM normally hands it over via IMTOKEN, which a direct install cannot use.
+# sldIM normally hands the serial over via IMTOKEN, which a direct install cannot use, so it is
+# passed as SOLIDWORKSSERIALNUMBER. Wine's msiexec re-quotes argv entries containing spaces
+# ("TRANSFORMS="C:\a b\x.mst"" -> "unbalanced quotes", exit 103), so the command line goes through
+# a .bat. The .bat contains %SW_SERIAL%, expanded by cmd from the environment: the serial is never
+# written to disk.
 DATA_W="$("$W" winepath -w "$DATA")"
+cat > "$TOOLS/install-sw.bat" <<EOF
+@echo off
+msiexec.exe /i "$DATA_W\\solidworks-wine.msi" TRANSFORMS="$DATA_W\\1033.mst" INSTALLDIR="$INSTALLDIR_W" ADDLOCAL=$ADDLOCAL SOLIDWORKSSERIALNUMBER=%SW_SERIAL% SLDIM=1 REBOOT=ReallySuppress MSIRESTARTMANAGERCONTROL=Disable TOOLBOXFOLDER="C:\\SOLIDWORKS Data" OFFICEOPTION=3 ARPSYSTEMCOMPONENT=1 /qn /norestart /l*v "C:\\swtools\\solidworks-msi.log"
+echo msiexec-exit=%ERRORLEVEL%
+EOF
 set +e
-WINEDEBUG="${WINEDEBUG:-err+msi}" "$W" wine msiexec /i "$DATA_W\\solidworks-wine.msi" \
-  TRANSFORMS="$DATA_W\\1033.mst" INSTALLDIR="$INSTALLDIR_W" ADDLOCAL="$ADDLOCAL" \
-  SOLIDWORKSSERIALNUMBER="$SW_SERIAL" SLDIM=1 REBOOT=ReallySuppress MSIRESTARTMANAGERCONTROL=Disable \
-  TOOLBOXFOLDER='C:\SOLIDWORKS Data\' OFFICEOPTION=3 ARPSYSTEMCOMPONENT=1 \
-  /qn /norestart /l*v 'C:\swtools\solidworks-msi.log' 2> "$TOOLS/solidworks-msi-wine.err"
-rc=$?
+WINEDEBUG="${WINEDEBUG:-err+msi}" "$W" wine cmd /c 'C:\swtools\install-sw.bat' 2> "$TOOLS/solidworks-msi-wine.err" | tr -d '\r'
 set -e
-echo "msiexec-exit=$rc"
+rm -f "$TOOLS/install-sw.bat"
 # Scrub the exact serial first, then generic patterns
 python3 -I - "$TOOLS/solidworks-msi.log" "$TOOLS/solidworks-msi-wine.err" <<'PY'
 import os, sys

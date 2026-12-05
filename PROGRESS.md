@@ -75,3 +75,18 @@ Rules: never write serials, e-mails or tokens here or in committed logs. Each en
 - **Verified locally** with `tests/run-seek-test.sh` (mingw test client replaying sldIM's calls against a local
   server that mimics the reply): builtin `read=0`, patched `read=212`.
 - **User confirmed: serial entitlement check passes with wininet patch v2.** (2026-12-04)
+
+## 2026-12-04 — Session 1e: direct MSI install
+
+- sldIM pass 2: prerequisites OK (VC++ 2022, .NET 4.8.1, VSTA, VBA, FlexNet service), SOLIDWORKS MSI stopped at
+  "Unzip failed" and **rolled back cleanly** (also removed `Licenses\Serial Numbers`, written by the MSI from
+  `SOLIDWORKSSERIALNUMBER`; sldIM passes it via `IMTOKEN`, not on the command line).
+- swboengine.exe /RegServer popup "swScheduler\lang\english could not be found" during sldIM's MSI run: harmless, OK.
+- sldIM's ADDLOCAL (14 features) saved to `config/features.txt`; closure with parents = 18.
+- `tools/msisql.c` (msi.dll SQL tool). **Wine msi.dll bug**: MsiOpenDatabaseW stack-overflows on long
+  forward-slash paths → always use short `C:\swtools\...` paths.
+- `scripts/install-sw-msi.sh` attempt 1: **msiexec exit 103 in 1 s**. +msi trace: `msi_parse_command_line unbalanced quotes`.
+  Wine's msiexec re-quotes argv entries that contain spaces (`"TRANSFORMS="C:\a b\x.mst""`).
+  Fix: pass the raw command line via a .bat; the serial is `%SW_SERIAL%` (cmd expands from env, never on disk).
+  Also removed trailing backslashes from INSTALLDIR/TOOLBOXFOLDER.
+- Verified with a test MSI copy containing an abort custom action (type 19 at seq 1450): parses, runs to the abort.
