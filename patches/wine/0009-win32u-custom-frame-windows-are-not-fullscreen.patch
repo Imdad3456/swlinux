@@ -1,0 +1,24 @@
+From: swlinux
+Subject: [PATCH] win32u: windows with a resize frame and min/max boxes are not fullscreen
+
+SOLIDWORKS draws its own title bar (no WS_CAPTION). Maximized, it covers the monitor and was flagged
+fullscreen, so the window manager locked it to the whole screen (no restore/resize, lost input focus on Wayland).
+---
+--- a/dlls/win32u/window.c
++++ b/dlls/win32u/window.c
+@@ -2444,8 +2444,13 @@
+         else
+         {
+             MONITORINFO monitor_info = monitor_info_from_rect( new_rects->window, dpi );
+-            if (is_fullscreen( &monitor_info, &new_rects->visible )) swp_flags |= WINE_SWP_FULLSCREEN;
+-            if (is_fullscreen( &monitor_info, &new_rects->window )) swp_flags &= ~WINE_SWP_RESIZABLE;
++            /* Desktop applications that draw their own title bar (no WS_CAPTION, but a resize frame and
++             * minimize/maximize boxes, e.g. SOLIDWORKS) are maximized, not fullscreen: treating them as
++             * fullscreen makes the window manager lock them to the whole monitor. */
++            BOOL custom_frame = !(win->dwStyle & WS_POPUP) && (win->dwStyle & WS_THICKFRAME) &&
++                                (win->dwStyle & (WS_MINIMIZEBOX | WS_MAXIMIZEBOX)) == (WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
++            if (!custom_frame && is_fullscreen( &monitor_info, &new_rects->visible )) swp_flags |= WINE_SWP_FULLSCREEN;
++            if (!custom_frame && is_fullscreen( &monitor_info, &new_rects->window )) swp_flags &= ~WINE_SWP_RESIZABLE;
+             monitor_rects = map_window_rects_virt_to_raw( *new_rects, dpi );
+         }
+     }

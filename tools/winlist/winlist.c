@@ -17,8 +17,20 @@ static BOOL CALLBACK cb(HWND h, LPARAM l) {
     if (!IsWindowVisible(h)) return TRUE;
     GetWindowTextW(h, t, 512); GetClassNameW(h, c, 256); GetWindowThreadProcessId(h, &pid);
     if (!t[0] && !wcscmp(c, L"Shell_TrayWnd")) return TRUE;
-    wprintf(L"%p pid=%04lx class=%ls title=%ls\n", h, pid, c, t);
+    { RECT r; GetWindowRect(h, &r);
+      wprintf(L"%p pid=%04lx class=%ls title=%ls rect=%ld,%ld-%ld,%ld style=%lx exstyle=%lx\n", h, pid, c, t, r.left, r.top, r.right, r.bottom, (long)GetWindowLongW(h, GWL_STYLE),
+              (long)GetWindowLongW(h, GWL_EXSTYLE)); }
     if (verbose && !wcscmp(c, L"#32770")) EnumChildWindows(h, child, 0);
+    if (verbose) {
+        GUITHREADINFO gi = { sizeof(gi) };
+        DWORD tid = GetWindowThreadProcessId(h, NULL);
+        if (GetGUIThreadInfo(tid, &gi))
+            wprintf(L"    thread %04lx: active=%p focus=%p capture=%p menuowner=%p movesize=%p flags=%lx%ls%ls%ls%ls\n", tid,
+                    gi.hwndActive, gi.hwndFocus, gi.hwndCapture, gi.hwndMenuOwner, gi.hwndMoveSize, gi.flags,
+                    gi.flags & GUI_INMENUMODE ? L" INMENUMODE" : L"", gi.flags & GUI_POPUPMENUMODE ? L" POPUPMENUMODE" : L"",
+                    gi.flags & GUI_INMOVESIZE ? L" INMOVESIZE" : L"", gi.flags & GUI_SYSTEMMENUMODE ? L" SYSMENUMODE" : L"");
+        if (IsWindowEnabled(h) == FALSE) wprintf(L"    DISABLED (a modal dialog owns input)\n");
+    }
     return TRUE;
 }
 static const WCHAR *want; static HWND found;
