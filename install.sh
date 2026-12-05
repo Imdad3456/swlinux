@@ -14,6 +14,7 @@
 #   msi        [YOU: serial prompt] direct msiexec install of SOLIDWORKS with Wine workarounds
 #   launcher   desktop/menu entries + file associations
 #   run        [YOU] first start: activate the license (Help > Licenses later to deactivate)
+#   test       automated API tests (tests/swtest): part, fillet, save/reopen, STEP, assembly, drawing, Simulation
 #
 # Env: SW_PREFIX (default ~/.local/share/solidworks-wine/prefix), SW_SETUP (installer path)
 set -euo pipefail
@@ -40,11 +41,12 @@ stage_sldim() {
   fi
   "$HERE/scripts/sw-env.sh" wineserver -k || true
 }
-stage_msi()      { "$HERE/scripts/install-sw-msi.sh" "$DL"; SW_DEPLOY_ONLY=1 "$HERE/scripts/build-wine-patches.sh"; }
+stage_msi()      { "$HERE/scripts/install-sw-msi.sh" "$DL"; SW_DEPLOY_ONLY=1 "$HERE/scripts/build-wine-patches.sh"; "$HERE/scripts/register-addins.sh"; }
 stage_launcher() { "$HERE/scripts/install-launcher.sh"; }
+stage_test()     { read -rp "Press Enter once SOLIDWORKS is activated and running... "; "$HERE/tests/swtest/run.sh"; }
 stage_run()      { echo ">>> Starting SOLIDWORKS; activate 'Automatically over the Internet'."; "$HOME/.local/share/solidworks-wine/bin/solidworks" & }
 
-STAGES=(prefix stage patches sldim msi launcher run)
+STAGES=(prefix stage patches sldim msi launcher run test)
 start="${1:-prefix}"; go=0
 for s in "${STAGES[@]}"; do
   [ "$s" = "$start" ] && go=1

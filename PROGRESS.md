@@ -140,3 +140,21 @@ Rules: never write serials, e-mails or tokens here or in committed logs. Each en
   same NEEDED libs). Bind-mounted read-only over /usr/lib/wine/x86_64-unix/win32u.so in sw-env.sh's bwrap only,
   guarded by the system file's sha256 at build time.
 - Pending: user restarts SOLIDWORKS and retests Extrude OK.
+- **User: Extrude OK works** after the win32u capture patch.
+
+## 2026-12-04 — Session 1h: automated API tests
+
+- `tests/swtest/swtest.cs` (C#, compiled in-prefix with .NET 4.8 csc + embedded SOLIDWORKS interop), `tests/swtest/run.sh`.
+  Drives the running SOLIDWORKS over COM; never touches the user's open documents (only C:\swtests).
+- **12/12 PASS** (logs/swtest-20261204-224318.txt): connect (34.5.2); sketch+extrude (volume exactly 3.0000E-5 m³);
+  fillet (volume ↓); rebuild (20 features); save .SLDPRT; STEP export; close+reopen (volume + feature count identical);
+  2nd part; assembly with 2 components + coincident mate, save/reopen; drawing (3 views + model dims) save/reopen;
+  Simulation add-in loads.
+- Simulation add-in was **not registered**: the installer never wrote `HKLM\Software\SolidWorks\AddIns\{C8F79410-…}`
+  (cwreg.dll registers the COM class `SldWorks.Simulation` → cosworks.dll, but not the add-in list entry).
+  `scripts/register-addins.sh` writes it (documented add-in registration; licensing untouched). Now in install.sh msi stage.
+- API quirk: `LoadAddIn` on an already-loaded add-in returns -1 **and unloads it** (toggle). Test checks state first.
+- **Known issue (open)**: `SaveAs *.png` of the model view is garbled (tiled ×3 with stripes) — pixel format/stride
+  mismatch in the image-export path; on-screen view is fine (user confirmed). Reported as INFO.
+- Not covered by API tests: mouse/GUI interaction, license persistence across restart, other add-ins
+  (Motion, Toolbox, Routing, FeatureWorks, ScanTo3D, TolAnalyst may have the same missing AddIns entries).
