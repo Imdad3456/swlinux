@@ -22,13 +22,17 @@ python3 ../wine-staging/staging/patchinstall.py --destdir=. --all >/dev/null
 for p in "$HERE"/patches/wine-staging/*.patch "$HERE"/patches/wine/*.patch; do echo "apply $(basename "$p")"; git apply "$p"; done
 
 rm -rf "$SRC/build" && mkdir -p "$SRC/build" && cd "$SRC/build"
-CFLAGS="${CFLAGS:--O2 -g0} -std=gnu17" "$SRC/wine/configure" --prefix="$OUT" --enable-archs=i386,x86_64 --disable-tests > configure.log
+# glibc compatibility shim: see tools/glibc-compat/isoc23.c (lets the runtime run on glibc 2.35+)
+gcc -O2 -fPIC -std=c11 -c -o isoc23.o "$HERE/tools/glibc-compat/isoc23.c" && ar rcs libisoc23.a isoc23.o
+CFLAGS="${CFLAGS:--O2 -g0}" LDFLAGS="${LDFLAGS:-} -Wl,--whole-archive $SRC/build/libisoc23.a -Wl,--no-whole-archive" \
+  "$SRC/wine/configure" --prefix="$OUT" --enable-archs=i386,x86_64 --disable-tests > configure.log
 grep -E '^configure: (WARNING|error)' configure.log || true
 make -j"$JOBS" > make.log 2>&1 || { tail -30 make.log; exit 1; }
 rm -rf "$OUT"; make install > install.log 2>&1
 strip --strip-unneeded "$OUT"/lib/wine/x86_64-unix/*.so "$OUT"/bin/wineserver 2>/dev/null || true
 
 { echo "name=$NAME"; echo "built=$(date -Is)"; echo "host=$(. /etc/os-release; echo "$PRETTY_NAME") glibc $(ldd --version | head -1 | awk '{print $NF}')"
+  echo "requires_glibc=$(for f in "$OUT"/bin/* "$OUT"/lib/wine/x86_64-unix/*.so; do objdump -T "$f" 2>/dev/null | grep -oE 'GLIBC_[0-9.]+'; done | sort -t. -k2,2n -k3,3n -u | tail -1)"
   echo "wine=$(git -C "$SRC/wine" rev-parse HEAD) ($WINE_TAG)"; echo "staging=$(git -C "$SRC/wine-staging" rev-parse HEAD) ($STAGING_TAG)"
   for p in "$HERE"/patches/wine-staging/*.patch "$HERE"/patches/wine/*.patch; do echo "patch=$(basename "$p") $(sha256sum "$p" | cut -c1-16)"; done
 } > "$OUT/BUILDINFO"
