@@ -56,3 +56,14 @@ auto-loads).
 
 Windows baseline; GPU utilisation (no tool for the BC-250 APU in use); large real-world assemblies (> 100 parts);
 long-session memory growth; other GPUs/drivers.
+
+## Final: main install on runtime sw3 (2026-12-05)
+
+| Metric | Original setup (system Wine + overlays) | Main install, sw3 |
+|---|---|---|
+| Cold start → API | 28.8 / 29.6 s | **21.0 s** |
+| Warm start → API | 27.1 / 24.5 s | **20.3 s** |
+| First part open | 14.6 s | **8.6 s** |
+| First 100-part assembly open | 10.2 s | **6.1 s** |
+| Part / assembly viewport (API redraw rate) | 25.5–28.4 / 19.5–20.4 fps | 23.6 / 18.6 fps (within run-to-run noise) |
+| SOLIDWORKS RSS | 1.9–2.0 GB | 1.9 GB |
