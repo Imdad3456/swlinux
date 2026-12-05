@@ -140,7 +140,7 @@ Stubs returning E_NOTIMPL make #import smart-pointer clients (SOLIDWORKS CAM) th
  
          LIST_FOR_EACH_ENTRY_SAFE(para, para2, &command->parameters, struct param_item, entry)
          {
-@@ -406,8 +485,34 @@
+@@ -406,8 +485,37 @@
  
  static HRESULT WINAPI command_put_ActiveConnection( _Command *iface, VARIANT connection )
  {
@@ -150,6 +150,9 @@ Stubs returning E_NOTIMPL make #import smart-pointer clients (SOLIDWORKS CAM) th
 +    HRESULT hr;
 +
 +    TRACE( "%p, %s\n", iface, debugstr_variant(&connection) );
++
++    while (V_VT(&connection) == (VT_VARIANT | VT_BYREF) && V_VARIANTREF(&connection))
++        connection = *V_VARIANTREF(&connection);
 +
 +    switch (V_VT(&connection))
 +    {
@@ -177,7 +180,7 @@ Stubs returning E_NOTIMPL make #import smart-pointer clients (SOLIDWORKS CAM) th
  }
  
  static HRESULT WINAPI command_get_CommandText( _Command *iface, BSTR *text )
-@@ -437,33 +542,243 @@
+@@ -437,33 +545,245 @@
  
  static HRESULT WINAPI command_get_CommandTimeout( _Command *iface, LONG *timeout )
  {
@@ -420,18 +423,20 @@ Stubs returning E_NOTIMPL make #import smart-pointer clients (SOLIDWORKS CAM) th
 +
 +    V_VT(&source) = VT_BSTR; V_BSTR(&source) = sql;
 +    V_VT(&active) = VT_DISPATCH; V_DISPATCH(&active) = (IDispatch *)command->connection;
-+    hr = _Recordset_Open( rs, source, active, adOpenForwardOnly, adLockReadOnly, options );
++    hr = _Recordset_Open( rs, source, active, adOpenForwardOnly, adLockReadOnly, options == -1 ? 0 : options );
 +    SysFreeString( sql );
 +    if (FAILED(hr)) { _Recordset_Release( rs ); return hr; }
 +
-+    if (affected) { V_VT(affected) = VT_I4; V_I4(affected) = -1; }
++    /* an omitted optional argument arrives as VT_ERROR / DISP_E_PARAMNOTFOUND: leave it alone */
++    if (affected && V_VT(affected) != VT_ERROR) { VariantClear( affected ); V_VT(affected) = VT_I4; V_I4(affected) = -1; }
++    if (options == -1) options = 0; /* adOptionUnspecified */
 +    if (recordset && !(options & adExecuteNoRecords)) *recordset = rs;
 +    else _Recordset_Release( rs );
 +    return S_OK;
  }
  
  static HRESULT WINAPI parameter_QueryInterface(_Parameter *iface, REFIID riid, void **obj)
-@@ -641,29 +956,35 @@
+@@ -641,29 +961,35 @@
  static HRESULT WINAPI parameter_put_Precision(_Parameter *iface, unsigned char precision)
  {
      struct parameter *parameter = impl_from_Parameter( iface );
@@ -475,7 +480,7 @@ Stubs returning E_NOTIMPL make #import smart-pointer clients (SOLIDWORKS CAM) th
  }
  
  static HRESULT WINAPI parameter_put_Size(_Parameter *iface, ADO_LONGPTR size)
-@@ -692,15 +1013,18 @@
+@@ -692,15 +1018,18 @@
  static HRESULT WINAPI parameter_get_Attributes(_Parameter *iface, LONG *attrs)
  {
      struct parameter *parameter = impl_from_Parameter( iface );
@@ -498,7 +503,7 @@ Stubs returning E_NOTIMPL make #import smart-pointer clients (SOLIDWORKS CAM) th
  }
  
  static const _ParameterVtbl parameter_vtbl =
-@@ -747,6 +1071,9 @@
+@@ -747,6 +1076,9 @@
      parameter->datatype = type;
      parameter->direction = direction;
      parameter->size = size;
@@ -508,7 +513,7 @@ Stubs returning E_NOTIMPL make #import smart-pointer clients (SOLIDWORKS CAM) th
      VariantInit(&parameter->value);
      VariantCopy(&parameter->value, &value);
  
-@@ -804,20 +1131,30 @@
+@@ -804,20 +1136,30 @@
  
  static HRESULT WINAPI command_get_Name(_Command *iface, BSTR *name)
  {
@@ -545,7 +550,7 @@ Stubs returning E_NOTIMPL make #import smart-pointer clients (SOLIDWORKS CAM) th
  }
  
  static HRESULT WINAPI command_Cancel( _Command *iface )
-@@ -852,14 +1189,19 @@
+@@ -852,14 +1194,19 @@
  
  static HRESULT WINAPI command_put_NamedParameters( _Command *iface, VARIANT_BOOL parameters )
  {
@@ -569,7 +574,7 @@ Stubs returning E_NOTIMPL make #import smart-pointer clients (SOLIDWORKS CAM) th
  }
  
  static const struct _CommandVtbl command_vtbl =
-@@ -963,6 +1305,10 @@
+@@ -963,6 +1310,10 @@
      command->type = adCmdUnknown;
      command->text = NULL;
      command->connection = NULL;
@@ -747,10 +752,46 @@ Stubs returning E_NOTIMPL make #import smart-pointer clients (SOLIDWORKS CAM) th
  
 --- a/dlls/msado15/recordset.c
 +++ b/dlls/msado15/recordset.c
-@@ -2760,6 +2760,32 @@
+@@ -1925,6 +1925,20 @@
+ 
+     TRACE( "%p, %s\n", iface, debugstr_variant(&connection) );
+ 
++    /* script languages pass variables by reference */
++    while (V_VT(&connection) == (VT_VARIANT | VT_BYREF) && V_VARIANTREF(&connection))
++        connection = *V_VARIANTREF(&connection);
++    if (V_VT(&connection) == (VT_DISPATCH | VT_BYREF) && V_DISPATCHREF(&connection))
++    {
++        IDispatch *disp = *V_DISPATCHREF(&connection);
++        V_VT(&connection) = VT_DISPATCH; V_DISPATCH(&connection) = disp;
++    }
++    if (V_VT(&connection) == (VT_BSTR | VT_BYREF) && V_BSTRREF(&connection))
++    {
++        BSTR str = *V_BSTRREF(&connection);
++        V_VT(&connection) = VT_BSTR; V_BSTR(&connection) = str;
++    }
++
+     if (recordset->state == adStateOpen) FIXME( "changing active connection\n" );
+ 
+     switch( V_VT(&connection) )
+@@ -2760,6 +2774,47 @@
  
      if (recordset->state == adStateOpen) return MAKE_ADO_HRESULT( adErrObjectOpen );
  
++    while (V_VT(&source) == (VT_VARIANT | VT_BYREF) && V_VARIANTREF(&source))
++        source = *V_VARIANTREF(&source);
++    if (V_VT(&source) == (VT_BSTR | VT_BYREF) && V_BSTRREF(&source))
++    {
++        BSTR str = *V_BSTRREF(&source);
++        V_VT(&source) = VT_BSTR; V_BSTR(&source) = str;
++    }
++    if (V_VT(&source) == (VT_DISPATCH | VT_BYREF) && V_DISPATCHREF(&source))
++    {
++        IDispatch *disp = *V_DISPATCHREF(&source);
++        V_VT(&source) = VT_DISPATCH; V_DISPATCH(&source) = disp;
++    }
++    while (V_VT(&active_connection) == (VT_VARIANT | VT_BYREF) && V_VARIANTREF(&active_connection))
++        active_connection = *V_VARIANTREF(&active_connection);
++
 +    if ((V_VT(&source) == VT_DISPATCH || V_VT(&source) == VT_UNKNOWN) && V_UNKNOWN(&source))
 +    {
 +        _Command *command;

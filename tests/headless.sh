@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Source this (". tests/headless.sh") to run test SOLIDWORKS instances on a private, invisible X server
+# (Xvfb, software OpenGL), so they never appear on the user's desktop. Without Xvfb it refuses, unless
+# SW_TEST_VISIBLE=1 is set.
+if [ "${SW_TEST_VISIBLE:-0}" != 1 ]; then
+  if ! command -v Xvfb >/dev/null; then
+    echo "headless: Xvfb not installed (sudo pacman -S xorg-server-xvfb), or set SW_TEST_VISIBLE=1" >&2
+    return 1 2>/dev/null || exit 1
+  fi
+  SW_XVFB_DISPLAY="${SW_XVFB_DISPLAY:-:77}"
+  if [ ! -e "/tmp/.X11-unix/X${SW_XVFB_DISPLAY#:}" ]; then
+    setsid -f Xvfb "$SW_XVFB_DISPLAY" -screen 0 1920x1080x24 +extension GLX -nolisten tcp >/dev/null 2>&1 </dev/null
+    for _i in $(seq 1 50); do [ -e "/tmp/.X11-unix/X${SW_XVFB_DISPLAY#:}" ] && break; sleep 0.1; done
+  fi
+  export DISPLAY="$SW_XVFB_DISPLAY"; unset WAYLAND_DISPLAY
+  echo "headless: test display $DISPLAY (invisible)" >&2
+fi

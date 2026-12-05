@@ -5,6 +5,7 @@ set -u
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"; W="$HERE/scripts/sw-env.sh"
 export SW_PREFIX="${SW_PREFIX:-$HOME/.local/share/solidworks-wine/prefix-rt}"
 SWD='C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS'; P="$SW_PREFIX"
+. "$HERE/tests/headless.sh" || exit 1
 mkdir -p "$HERE/logs"; LOG="$HERE/logs/camcrash-$(date +%Y%m%d-%H%M%S).log"
 cp "$HERE/tests/camcrash/cam.cs" "$P/drive_c/swtests/"
 "$W" wine 'C:\windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe' /nologo /platform:x64 '/out:C:\swtests\cam.exe' \
@@ -15,8 +16,23 @@ cd "$P/drive_c"
 WINEDEBUG="${WINEDEBUG:-err+all,+seh,warn+module}" "$W" wine "$SWD\\SLDWORKS.exe" >"$LOG" 2>&1 &
 for i in $(seq 1 40); do sleep 3; [ -n "$(swpid)" ] && break; done; sleep 45
 echo "SOLIDWORKS pid $(swpid)"
-WINEDEBUG=-all timeout 300 "$W" wine 'C:\swtests\cam.exe' "$@" 2>&1 | tr -d '\r'
-echo "cam.exe rc=$?"; sleep 30
-echo "alive after 30 s: $( [ -n "$(swpid)" ] && echo yes || echo NO )"
-echo "windows:"; timeout 30 "$W" wine "$HERE/tools/bin/winlist.exe" 2>/dev/null | tr -d '\r' | sed 's/^/  /'
+WL() { timeout 30 "$W" wine "$HERE/tools/bin/winlist.exe" "$@" 2>/dev/null | tr -d '\r'; }
+# LoadAddIn blocks while SOLIDWORKS shows a prompt, so run it in the background and answer known prompts.
+( WINEDEBUG=-all timeout 400 "$W" wine 'C:\swtests\cam.exe' "$@" 2>&1 | tr -d '\r' | sed 's/^/  cam: /'; echo "  cam: exited" ) &
+CAMJOB=$!
+for i in $(seq 1 60); do
+  sleep 5
+  [ -n "$(swpid)" ] || { echo "SOLIDWORKS GONE after $((i*5)) s"; break; }
+  out="$(WL -v)"
+  h=$(echo "$out" | awk '/class=#32770/{h=$1} /problems the last time you loaded/{print h; exit}')
+  if [ -n "$h" ]; then echo "answering 'problems last time' prompt ($h)"; WL -press "$h" "&Yes, continue to load SOLIDWORKS CAM 2026"; fi
+  kill -0 $CAMJOB 2>/dev/null || break
+done
+wait $CAMJOB 2>/dev/null
+for t in 30 60 120; do
+  sleep 30
+  echo "== $t s after load: alive=$( [ -n "$(swpid)" ] && echo yes || echo NO )"
+  [ -n "$(swpid)" ] || break
+  WL -v | grep -v swBalloonTip | sed 's/^/  /'
+done
 echo "log: $LOG ($(wc -c <"$LOG") bytes)"
