@@ -20,6 +20,10 @@ fail() { printf '%s[FAIL]%s %s\n' "$c_err" "$c_off" "$*"; FAILS=$((FAILS+1)); }
 die()  { printf '%serror:%s %s\n' "$c_err" "$c_off" "$*" >&2; exit 1; }
 WARNS=0; FAILS=0
 progress() { echo "PROGRESS $1 $2"; }      # parsed by the graphical installer
+pause_msg() {  # wait for the user: terminal prompt, or a dialog when run from swlinux-gui (SW_GUI=1)
+  if [ "${SW_GUI:-0}" = 1 ] && command -v zenity >/dev/null; then zenity --info --width=460 --title="SOLIDWORKS setup" --text="$1" 2>/dev/null
+  else read -rp "$1 [Enter] " _; fi
+}
 mark()  { mkdir -p "$SW_HOME"; grep -qx "$1" "$STATEFILE" 2>/dev/null || echo "$1" >> "$STATEFILE"; }
 done_() { grep -qx "$1" "$STATEFILE" 2>/dev/null; }
 swpid() { for p in $(pgrep -if 'SLDWORKS.exe' 2>/dev/null); do case "$(tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null)" in C:*) echo "$p";; esac; done | head -1; }
@@ -155,12 +159,12 @@ cmd_install() {
     echo ">>> The SOLIDWORKS Installation Manager opens. Choose 'Install on this computer', enter your serial,"
     echo ">>> pick products, 'Download and Install'. A crash after download or 'Unzip failed' at the end is expected."
     "$APP/scripts/run-sldim.sh"
-    read -rp "Press Enter when the Installation Manager has finished, crashed or shows 'Unzip failed'... "
+    pause_msg "Continue when the SOLIDWORKS Installation Manager has finished, crashed, or shows 'Unzip failed' (expected)."
     local inst; inst="$("$W" wine reg query 'HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall' /s /v DisplayName 2>/dev/null)"
     if [ -f "$SW_DL/sldim/sldIM.exe" ] && [[ "$inst" != *"Visual Studio Tools for Applications"* ]]; then
       echo ">>> Prerequisites missing: run the downloaded Installation Manager once more (same choices)."
       "$APP/scripts/run-sldim.sh" "C:\\users\\$USER\\Downloads\\SOLIDWORKS Downloads\\SOLIDWORKS 2026 SP05.2\\sldim\\sldIM.exe"
-      read -rp "Press Enter when it has finished ('Unzip failed' is expected)... "
+      pause_msg "Continue when this second Installation Manager run has finished ('Unzip failed' is expected)."
     fi
     "$W" wineserver -k 2>/dev/null; mark sldim
   fi

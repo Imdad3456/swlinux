@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# swlinux-gui — graphical installer and control panel for SOLIDWORKS on Linux (zenity front end for swlinux).
+set -uo pipefail
+APP="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"; CLI="$APP/swlinux"
+export SW_GUI=1 SW_HOME="${SW_HOME:-$HOME/.local/share/solidworks-wine}"
+command -v zenity >/dev/null || { echo "zenity is required for the graphical installer (or use: swlinux install)"; exit 1; }
+Z() { zenity --width="${ZW:-560}" "$@" 2>/dev/null; }
+TITLE="SOLIDWORKS on Linux"
+
+show_output() {  # run a CLI command, show its output in a scrollable window
+  local out; out="$("$CLI" "$@" 2>&1 | sed 's/\x1b\[[0-9;]*m//g')"; local rc=${PIPESTATUS[0]}
+  ZW=720 Z --text-info --height=520 --title="$TITLE — $1" --filename=<(echo "$out") >/dev/null; return $rc
+}
+
+installer() {
+  Z --question --title="$TITLE" --ok-label="Continue" --cancel-label="Cancel" \
+    --text="This sets up SOLIDWORKS 2026 on this computer.\n\nYou need:\n • the official SOLIDWORKS installer (SolidWorksSetup.exe) from the SOLIDWORKS customer portal\n • your serial number\n • about 60 GB of free disk space and an internet connection\n\nYour license is activated normally by SOLIDWORKS; nothing is bypassed." || exit 0
+  if ! show_output check; then
+    Z --question --title="$TITLE" --text="The system check reported problems.\nInstall missing packages now? (asks for your password)" \
+      && { local cmd; cmd="$("$CLI" deps --print | tail -1)"; Z --info --title="$TITLE" --text="Run this in a terminal, then start the installer again:\n\n<tt>$cmd</tt>"; exit 0; }
+    Z --question --title="$TITLE" --text="Continue anyway?" || exit 0
+  fi
+  local setup; setup="$(ls "$HOME"/Downloads/SolidWorksSetup*.exe 2>/dev/null | head -1)"
+  setup="$(Z --file-selection --title="Select SolidWorksSetup.exe" --filename="${setup:-$HOME/Downloads/}" --file-filter='SOLIDWORKS installer | *.exe')" || exit 0
+  local home; home="$(Z --file-selection --directory --title="Where should SOLIDWORKS be stored? (default is fine; pick another drive if space is short)" --filename="$SW_HOME/")" || exit 0
+  export SW_HOME="${home%/}"
+  (
+    "$CLI" install --setup "$setup" 2>&1 | while IFS= read -r line; do
+      case "$line" in PROGRESS\ *) set -- $line; echo "$2"; shift 2; echo "# $*";; *) echo "$line" >> "$SW_HOME/install-gui.log";; esac
+    done
+  ) | Z --progress --title="$TITLE — installing" --text="Starting…" --percentage=0 --auto-close --no-cancel
+  if "$CLI" verify >/dev/null 2>&1; then
+    Z --info --title="$TITLE" --text="SOLIDWORKS is installed.\n\nStart it from your application menu. On first start choose\n'Activate automatically over the Internet' and enter your e-mail."
+  else
+    Z --error --title="$TITLE" --text="Installation is not complete.\nLog: $SW_HOME/install-gui.log\n\nRun the installer again to resume — finished steps are skipped."
+  fi
+}
+
+settings_dialog() {
+  . "${XDG_CONFIG_HOME:-$HOME/.config}/solidworks-linux/settings.conf" 2>/dev/null || true
+  local r; r="$(Z --forms --title="$TITLE — settings" --text="Close SOLIDWORKS before changing settings." \
+      --add-combo="GPU" --combo-values="auto|integrated|discrete|nvidia" \
+      --add-combo="OpenGL backend" --combo-values="glx|egl" \
+      --add-combo="ntsync (experimental)" --combo-values="0|1" \
+      --add-combo="DPI" --combo-values="auto|96|120|144|192")" || return
+  IFS='|' read -r g gl nt dpi <<<"$r"
+  show_output settings "SW_GPU=${g:-${SW_GPU:-auto}}" "SW_GL=${gl:-${SW_GL:-glx}}" "SW_NTSYNC=${nt:-${SW_NTSYNC:-0}}" "SW_DPI=${dpi:-${SW_DPI:-auto}}"
+}
+
+backup_dialog() {
+  local c; c="$(Z --list --title="$TITLE — backups" --column=Action "Create backup" "Restore a backup" "List backups")" || return
+  case "$c" in
+    "Create backup") show_output backup create gui;;
+    "List backups") show_output backup list;;
+    "Restore a backup")
+      local b; b="$(Z --list --title="Restore which backup?" --column=Backup $("$CLI" backup list | awk '{print $1}'))" || return
+      Z --question --text="Restore $b? The current state is saved first." && show_output backup restore "$b";;
+  esac
+}
+
+control_panel() {
+  while :; do
+    local c; c="$(ZW=420 Z --list --height=420 --title="$TITLE" --text="SOLIDWORKS is installed in $SW_HOME" --column=Action \
+      "Start SOLIDWORKS" "Verify installation" "Repair installation" "Settings" "Backup / restore" \
+      "Run self-test" "Create diagnostics archive" "System check" "Uninstall")" || exit 0
+    case "$c" in
+      "Start SOLIDWORKS") ("$CLI" launch &) ; exit 0;;
+      "Verify installation") show_output verify;;
+      "Repair installation") show_output repair;;
+      "Settings") settings_dialog;;
+      "Backup / restore") backup_dialog;;
+      "Run self-test") Z --info --text="SOLIDWORKS must be running and activated. The test opens and closes its own files only."; show_output test;;
+      "Create diagnostics archive") show_output diagnose;;
+      "System check") show_output check;;
+      "Uninstall")
+        Z --question --text="First deactivate your license in SOLIDWORKS (Help > Licenses > Deactivate).\n\nRemove the launcher only (keeps SOLIDWORKS data)?" && show_output uninstall;;
+    esac
+  done
+}
+
+if [ -x "$SW_HOME/prefix/drive_c/Program Files/SOLIDWORKS Corp/SOLIDWORKS/SLDWORKS.exe" ] || [ -n "$(find "$SW_HOME/prefix/drive_c/Program Files/SOLIDWORKS Corp/SOLIDWORKS" -maxdepth 1 -iname sldworks.exe 2>/dev/null)" ]; then
+  control_panel
+else
+  installer
+fi

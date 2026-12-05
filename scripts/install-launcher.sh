@@ -5,7 +5,7 @@
 #   scripts/install-launcher.sh
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-STATE="${SW_STATE:-$HOME/.local/share/solidworks-wine}"
+STATE="${SW_HOME:-${SW_STATE:-$HOME/.local/share/solidworks-wine}}"; SW_STATE="$STATE"
 BIN="$STATE/bin"
 APPS="$HOME/.local/share/applications"
 mkdir -p "$BIN" "$STATE/logs" "$APPS"
@@ -20,6 +20,15 @@ BIN="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 W="$BIN/sw-env.sh"
 EXE='C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\SLDWORKS.exe'
 args=()
+# Single instance: hand files to a running SOLIDWORKS instead of starting another one.
+if [ $# -gt 0 ] && [ -f "$("$W" bash -c 'echo $WINEPREFIX')/drive_c/swtools/swopen.exe" ]; then
+  for p in $(pgrep -if 'SLDWORKS.exe' 2>/dev/null); do
+    case "$(tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null)" in C:*)
+      wargs=(); for f in "$@"; do case "$f" in file://*) f="$(python3 -I -c 'import sys,urllib.parse;print(urllib.parse.unquote(sys.argv[1][7:]))' "$f")";; esac; wargs+=("$("$W" winepath -w "$f")"); done
+      "$W" wine 'C:\swtools\swopen.exe' "${wargs[@]}" >/dev/null 2>&1 && exit 0 ;;
+    esac
+  done
+fi
 for f in "$@"; do
   case "$f" in file://*) f="$(python3 -I -c 'import sys,urllib.parse;print(urllib.parse.unquote(sys.argv[1][7:]))' "$f")";; esac
   args+=("$("$W" winepath -w "$f")")
@@ -31,6 +40,15 @@ fi
 exec "$W" wine "$EXE" "${args[@]}" >/dev/null 2>&1
 EOF
 chmod 755 "$BIN/solidworks"
+
+# Compile swopen.exe (single-instance file opening) inside the prefix when SOLIDWORKS is installed
+PFX="$STATE/prefix"; SWD='C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS'
+if [ -f "$PFX/drive_c/Program Files/SOLIDWORKS Corp/SOLIDWORKS/api/redist/SolidWorks.Interop.sldworks.dll" ]; then
+  mkdir -p "$PFX/drive_c/swtools"; cp "$HERE/tools/swopen/swopen.cs" "$PFX/drive_c/swtools/"
+  "$BIN/sw-env.sh" wine 'C:\windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe' /nologo /platform:x64 '/out:C:\swtools\swopen.exe' \
+    "/link:$SWD\\api\\redist\\SolidWorks.Interop.sldworks.dll" "/link:$SWD\\api\\redist\\SolidWorks.Interop.swconst.dll" \
+    'C:\swtools\swopen.cs' >/dev/null 2>&1 && echo "swopen.exe built (single-instance file opening)"
+fi
 
 ICON="$(ls "$HOME"/.local/share/icons/hicolor/256x256/apps/*_i386_SldWorks.0.png 2>/dev/null | head -1)"
 ICON="${ICON:-$(ls "$HOME"/.local/share/icons/hicolor/*/apps/*_i386_SldWorks.0.png 2>/dev/null | tail -1)}"
@@ -61,6 +79,20 @@ MimeType=application/x-solidworks-part;application/x-solidworks-assembly;applica
 StartupWMClass=sldworks.exe
 StartupNotify=true"
 printf '%s\n' "$DESKTOP_ENTRY" > "$APPS/solidworks-2026.desktop"
+
+# Control panel / installer entry
+APPDIR="$(cd "$(dirname "$0")/.." && pwd)"
+[ -x "$SW_STATE/app/current/swlinux-gui" ] && APPDIR="$SW_STATE/app/current"
+cat > "$APPS/solidworks-linux-setup.desktop" <<EOD
+[Desktop Entry]
+Type=Application
+Name=SOLIDWORKS Linux Setup
+Comment=Install, repair, configure and back up SOLIDWORKS on Linux
+Exec=$APPDIR/swlinux-gui
+Icon=$ICON_NAME
+Terminal=false
+Categories=Settings;Engineering;
+EOD
 
 # Replace winemenubuilder's plain-wine entries (originals kept in $STATE/winemenubuilder-backup)
 BK="$STATE/winemenubuilder-backup"; mkdir -p "$BK"

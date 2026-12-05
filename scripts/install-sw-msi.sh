@@ -20,7 +20,12 @@ INSTALLDIR_U="$PREFIX/drive_c/Program Files/SOLIDWORKS Corp/SOLIDWORKS"
 # component is already installed and is not rewritten).
 if [ "${SW_NO_SERIAL:-0}" = 1 ]; then SW_SERIAL="NOSERIAL"; fi
 if [ -z "${SW_SERIAL:-}" ]; then
-  read -rp "SOLIDWORKS serial number: " SW_SERIAL
+  if [ "${SW_GUI:-0}" = 1 ] && command -v zenity >/dev/null; then
+    SW_SERIAL="$(zenity --entry --width=420 --title='SOLIDWORKS serial number' \
+      --text='Enter the serial number you used in the Installation Manager.\nIt is passed only to the installer and removed from logs.' 2>/dev/null)" || exit 1
+  else
+    read -rp "SOLIDWORKS serial number: " SW_SERIAL
+  fi
 fi
 SW_SERIAL="$(tr -d ' -' <<<"$SW_SERIAL" | tr '[:lower:]' '[:upper:]')"
 [ "$SW_SERIAL" = NOSERIAL ] || [[ "$SW_SERIAL" =~ ^[0-9A-Z]{24}$ ]] || { echo "serial must be 24 letters/digits (got ${#SW_SERIAL} chars)" >&2; exit 1; }
