@@ -1,49 +1,58 @@
-# SOLIDWORKS 2026 on Linux (Wine)
+# SOLIDWORKS on Linux
 
-Working setup for **SOLIDWORKS 2026 SP5.2 Student Edition** on CachyOS (KDE Wayland, AMD BC-250, Mesa radeonsi)
-using **Arch `wine-staging` 11.23**, an isolated prefix, and two small Wine source patches. No licensing is
-bypassed: the serial is entered in the official Installation Manager and activated online by SOLIDWORKS itself.
+Run **SOLIDWORKS 2026 (SP5.2, serial / Student edition)** on Linux with a pinned, patched Wine runtime, a guided
+installer and normal desktop integration. You supply the official installer and your own license; activation
+happens online through SOLIDWORKS exactly as on Windows. Nothing here bypasses licensing.
 
-- Install: `./install.sh` (see the stage list at the top of the file; some stages need you at the screen)
-- Launch: app menu **SOLIDWORKS 2026**, or `~/.local/share/solidworks-wine/bin/solidworks [file]`
-- Debug launch: `SW_LOG=1 ~/.local/share/solidworks-wine/bin/solidworks` → `~/.local/share/solidworks-wine/logs/`
-- Before deleting the prefix: SOLIDWORKS **Help > Licenses > Deactivate**, or the activation stays bound to it.
+> Status: works on the reference machine (CachyOS, AMD GPU, KDE Wayland) — modeling, assemblies, drawings, sheet
+> metal, imports/exports, VBA macros, CAM and 10+ add-ins verified by automated tests. Other distributions and GPUs
+> are expected but **untested**; see [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) and
+> [docs/LIMITATIONS.md](docs/LIMITATIONS.md) before relying on it.
 
-## Layout
-| Path | What |
+## Quick start
+
+```bash
+./swlinux self-install                 # puts `swlinux` in ~/.local/bin and a "SOLIDWORKS Linux Setup" menu entry
+swlinux check                          # GPU/OpenGL, RAM, disk, tools
+swlinux deps                           # install missing distro packages (asks for sudo)
+swlinux install --setup ~/Downloads/SolidWorksSetup.exe
+```
+
+Or start **SOLIDWORKS Linux Setup** from the application menu for the graphical installer. Full guide:
+[docs/INSTALL.md](docs/INSTALL.md). Problems: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+
+## What makes it work
+
+| Layer | What |
 |---|---|
-| `install.sh` | Stage runner (prefix → stage → patches → sldim → msi → launcher → run) |
-| `scripts/sw-env.sh` | Wrapper for every Wine command: prefix, hides `/dev/ntsync` via bubblewrap, no winemenubuilder |
-| `scripts/setup-prefix.sh` | win11, dotnet48 (+4.8.1 Release spoof), VC++ native overrides, fonts, WebView2 policy, UseEGL=N |
-| `scripts/stage-installer.sh` | Unpacks the SFX into `C:\swdist`, installs the bundled WebView2 |
-| `scripts/build-wine-patches.sh` | Builds `patches/wine/*` against the installed Wine version; per-app native overrides |
-| `scripts/install-sw-msi.sh` | Direct `msiexec` install of the SOLIDWORKS MSI with Wine workarounds |
-| `scripts/install-launcher.sh` | Launcher, menu/desktop entries, `.sldprt/.sldasm/.slddrw` associations |
-| `scripts/redact-log.py` | Scrubs serials/cookies/auth/e-mails from text logs (not for binaries) |
-| `tools/msisql.c` | SQL against MSI databases via Wine's msi.dll |
-| `tools/minidump.py` | Reads SOLIDWORKS crash minidumps (fault module+offset, stack scan) |
-| `patches/wine/` | Wine source patches (see below) |
-| `tests/` | Regression test for the wininet patch |
-| `docs/research.md` | Survey of existing projects and known issues |
-| `PROGRESS.md` | Chronological log of experiments, failures and fixes |
+| Runtime | `wine-11.23-sw1`: Wine 11.23 + wine-staging + 6 patches below, built by `scripts/build-runtime.sh`, kept per version under `runtimes/`, switchable without reinstalling SOLIDWORKS |
+| Wrapper | `scripts/sw-env.sh`: isolated prefix, settings, GPU selection, bubblewrap namespace hiding `/dev/ntsync` |
+| Prefix | Windows 11, .NET 4.8, VC++ native, fonts, WebView2 (Installation Manager UI), registry fixes (`scripts/setup-prefix.sh`) |
+| Install | Installation Manager for serial/products/prerequisites, then direct MSI install with Wine workarounds (`scripts/install-sw-msi.sh`, `install-extra-msi.sh`) |
+| Desktop | launcher, icon, `.sldprt/.sldasm/.slddrw` associations, single-instance file opening (`tools/swopen`) |
 
-## Wine patches
-1. `0001-wininet-…` — `InternetSetFilePointer` discarded already-received body bytes; sldIM's serial check
-   (`Connect.aspx`, no-store) read 0 bytes → "Could not connect to the SOLIDWORKS server".
-   Deployed as native `wininet.dll` next to `sldIM.exe` only.
-2. `0002-comctl32-header-…` — `HEADER_Layout` dereferenced a NULL `HDLAYOUT`; SOLIDWORKS crashed 14 s after
-   start. Deployed as the prefix's winsxs comctl32 v6 with a native override for `SLDWORKS.exe` only.
+### Wine patches (in `patches/`)
 
-3. `0003-msi-…` — version fields wrapped ("34.9999.9999" → 34.15.9999) so FindRelatedProducts missed SOLIDWORKS and
-   the CAM installer aborted. Deployed as native `msi.dll` for `msiexec.exe` only.
-4. `0004-msado15-…` / `0005-msdasql-…` — ADO `Open("")` ignored the ConnectionString property; MSDASQL sent
-   "DSN=(null);". SOLIDWORKS CAM's SQLite database failed to load. Native for `SLDWORKS.exe` only.
-5. `patches/wine-staging/0001-win32u-…` — no WM_CAPTURECHANGED to the window keeping capture (Wine bug 27403):
-   PropertyManager OK/green-check works. Unix library: bind-mounted by `sw-env.sh`.
+1. **wininet** — keep buffered data on `InternetSetFilePointer` (Installation Manager serial check).
+2. **comctl32** — `HDM_LAYOUT` with NULL layout (crash 14 s after start).
+3. **msi** — version-field saturation + unsigned compare in FindRelatedProducts (CAM installer).
+4. **msado15** — `Open("")` uses the ConnectionString property (CAM database).
+5. **msdasql** — no `DSN=(null)` for DSN-less connections (CAM database).
+6. **win32u** (staging) — no `WM_CAPTURECHANGED` to the window keeping capture (PropertyManager OK button; bug 27403).
 
-## MSI workarounds (install-sw-msi.sh)
-- `InstallSpatialIOP` disabled (needs the Windows shell zip API); `spatialiop.zip` unpacked with 7z.
-- `SWRegistration` and Toolbox custom actions: continue on error.
-- `ADDLOCAL` = selected features + ancestors + required (`0x10`) sub-features (Wine's msi doesn't add them).
-- Command line passed via a `.bat`: Wine's msiexec re-quotes argv with spaces ("unbalanced quotes", exit 103).
-- Serial passed as `SOLIDWORKSSERIALNUMBER=%SW_SERIAL%` (env, never on disk), then scrubbed from logs.
+## Commands
+
+`swlinux check | deps | install | verify | repair | runtime | settings | backup | launch | test | bench | diagnose |
+uninstall` — run `swlinux help`.
+
+## Measured performance (reference machine)
+
+Pinned runtime vs. previous system-Wine setup: same document open/rebuild/viewport performance, **21 % faster cold
+start** (23 s vs 30 s). Details: [docs/BENCHMARK.md](docs/BENCHMARK.md).
+
+## Repository
+
+`swlinux`, `swlinux-gui` · `scripts/` · `patches/` · `tools/` (msisql, minidump reader, swopen, winlist) ·
+`tests/` (API test suites, benchmark) · `docs/` · `config/runtime.conf` · `PROGRESS.md` (development log).
+
+License: LGPL-2.1-or-later (see LICENSE, NOTICE). Not affiliated with Dassault Systèmes.
