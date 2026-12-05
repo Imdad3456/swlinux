@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Install SOLIDWORKS from the sldIM download folder directly with msiexec, working around the
 # parts of the MSI that fail under Wine. Run AFTER sldIM has stored the serial and installed the
-# prerequisites (the serial is read by SOLIDWORKS from HKLM\Software\SolidWorks\Licenses; this
-# script never handles it).
+# prerequisites. Asks for the serial (hidden) unless SW_SERIAL is set; it is passed only on the
+# msiexec command line and scrubbed from the logs.
 #
 # Usage: scripts/install-sw-msi.sh ["<download dir>/SOLIDWORKS 2026 SP05.2"]
 # Env:   SW_FEATURES="A,B,C"  feature list (default: config/features.txt)
@@ -15,6 +15,13 @@ PREFIX="$("$W" bash -c 'echo $WINEPREFIX')"
 TOOLS="$PREFIX/drive_c/swtools"
 INSTALLDIR_W='C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\'
 INSTALLDIR_U="$PREFIX/drive_c/Program Files/SOLIDWORKS Corp/SOLIDWORKS"
+# Ask for the serial first (before logging starts) so the rest runs unattended.
+if [ -z "${SW_SERIAL:-}" ]; then
+  read -rsp "SOLIDWORKS serial number (input hidden): " SW_SERIAL; echo
+fi
+SW_SERIAL="$(tr -d ' -' <<<"$SW_SERIAL" | tr '[:lower:]' '[:upper:]')"
+[[ "$SW_SERIAL" =~ ^[0-9A-Z]{24}$ ]] || { echo "serial must be 24 letters/digits (got ${#SW_SERIAL} chars)" >&2; exit 1; }
+export SW_SERIAL
 mkdir -p "$HERE/logs" "$TOOLS"
 LOG="$HERE/logs/install-sw-msi-$(date +%Y%m%d-%H%M%S).log"
 exec > >(tee -a "$LOG") 2>&1
@@ -75,16 +82,34 @@ mkdir -p "$INSTALLDIR_U/spiop/files"
 du -sh "$INSTALLDIR_U/spiop/files"
 
 step "msiexec"
+# The serial is passed straight to msiexec as SOLIDWORKSSERIALNUMBER (never written to a file).
+# sldIM normally hands it over via IMTOKEN, which a direct install cannot use.
 DATA_W="$("$W" winepath -w "$DATA")"
-cat > "$TOOLS/install-sw.bat" <<EOF
-@echo off
-msiexec.exe /i "$DATA_W\\solidworks-wine.msi" TRANSFORMS="$DATA_W\\1033.mst" INSTALLDIR="$INSTALLDIR_W" ADDLOCAL=$ADDLOCAL SLDIM=1 REBOOT=ReallySuppress MSIRESTARTMANAGERCONTROL=Disable TOOLBOXFOLDER="C:\\SOLIDWORKS Data\\" OFFICEOPTION=3 ARPSYSTEMCOMPONENT=1 /qn /norestart /l*v "C:\\swtools\\solidworks-msi.log"
-echo msiexec-exit=%ERRORLEVEL%
-EOF
-WINEDEBUG="${WINEDEBUG:-err+msi}" "$W" wine cmd /c 'C:\swtools\install-sw.bat' 2> "$TOOLS/solidworks-msi-wine.err" | tr -d '\r'
-python3 -I "$HERE/scripts/redact-log.py" "$TOOLS/solidworks-msi.log" "$TOOLS/solidworks-msi-wine.err" || true
-cp "$TOOLS/solidworks-msi.log" "$HERE/logs/" 2>/dev/null || true
+set +e
+WINEDEBUG="${WINEDEBUG:-err+msi}" "$W" wine msiexec /i "$DATA_W\\solidworks-wine.msi" \
+  TRANSFORMS="$DATA_W\\1033.mst" INSTALLDIR="$INSTALLDIR_W" ADDLOCAL="$ADDLOCAL" \
+  SOLIDWORKSSERIALNUMBER="$SW_SERIAL" SLDIM=1 REBOOT=ReallySuppress MSIRESTARTMANAGERCONTROL=Disable \
+  TOOLBOXFOLDER='C:\SOLIDWORKS Data\' OFFICEOPTION=3 ARPSYSTEMCOMPONENT=1 \
+  /qn /norestart /l*v 'C:\swtools\solidworks-msi.log' 2> "$TOOLS/solidworks-msi-wine.err"
+rc=$?
+set -e
+echo "msiexec-exit=$rc"
+# Scrub the exact serial first, then generic patterns
+python3 -I - "$TOOLS/solidworks-msi.log" "$TOOLS/solidworks-msi-wine.err" <<'PY'
+import os, sys
+s = os.environ['SW_SERIAL']
+for p in sys.argv[1:]:
+    try: b = open(p, 'rb').read()
+    except FileNotFoundError: continue
+    for enc in ('utf-16-le', 'utf-8'):
+        b = b.replace(s.encode(enc), '<SERIAL>'.encode(enc))
+    open(p, 'wb').write(b)
+PY
+unset SW_SERIAL
+python3 -I "$HERE/scripts/redact-log.py" "$TOOLS/solidworks-msi-wine.err" >/dev/null || true
+iconv -f utf-16 -t utf-8 "$TOOLS/solidworks-msi.log" > "$HERE/logs/solidworks-msi.log" 2>/dev/null || cp "$TOOLS/solidworks-msi.log" "$HERE/logs/"
+python3 -I "$HERE/scripts/redact-log.py" "$HERE/logs/solidworks-msi.log" >/dev/null || true
 
 step "Result"
 ls -la "$INSTALLDIR_U/SLDWORKS.exe" 2>&1 || true
-grep -aE 'Product: .*(completed|failed)|Installation (success|failed)|return value 3' "$TOOLS/solidworks-msi.log" 2>/dev/null | tr -d '\r' | head -20 || true
+grep -aE 'Product: .*(completed|failed)|Installation (success|failed)|return value 3' "$HERE/logs/solidworks-msi.log" 2>/dev/null | tr -d '\r' | head -20 || true
