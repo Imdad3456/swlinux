@@ -192,6 +192,10 @@ The owner wants it to look and behave like original SOLIDWORKS (modern theme bac
   If it works: patch 0012 (uxtheme), validate (`tests/validate-runtime.sh` on the clone), then set ThemeActive=1 on the
   main prefix and remove the ThemeActive=0 line from `scripts/setup-prefix.sh`. Message spy log of one run:
   `/tmp/claude-1000/cbdbg.log` (+message, 116 MB) if you want to see exactly what the parent does on WM_PRINTCLIENT.
+- **Prior art:** ezeren76neptune/solidworks-wine patches exactly this ("blank check boxes (uxtheme
+  DrawThemeParentBackground)", see docs/research.md) - read their uxtheme change before writing 0012. The same
+  project also fixes symptoms we have not checked here: number boxes keeping one digit (winex11 focus),
+  PropertyManager group headers vanishing (win32u HWND_TOPMOST child), stuck tooltips, S-key bar black block.
 - Debug artifacts to delete afterwards: runtimes `wine-11.23-{cbdbg,thdbg,sizedbg}`, `prefix-rt2`.
 
 ### 2. Shadows In Shaded Mode (smeared) - not started
