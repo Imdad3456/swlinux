@@ -115,7 +115,11 @@ for p in sys.argv[1:]:
 PY
 unset SW_SERIAL
 python3 -I "$HERE/scripts/redact-log.py" "$TOOLS/solidworks-msi-wine.err" >/dev/null || true
-iconv -f utf-16 -t utf-8 "$TOOLS/solidworks-msi.log" > "$HERE/logs/solidworks-msi.log" 2>/dev/null || cp "$TOOLS/solidworks-msi.log" "$HERE/logs/"
+if file "$TOOLS/solidworks-msi.log" | grep -q 'UTF-16'; then
+  iconv -f utf-16 -t utf-8 "$TOOLS/solidworks-msi.log" > "$HERE/logs/solidworks-msi.log"
+else
+  cp "$TOOLS/solidworks-msi.log" "$HERE/logs/solidworks-msi.log"
+fi
 python3 -I "$HERE/scripts/redact-log.py" "$HERE/logs/solidworks-msi.log" >/dev/null || true
 
 step "Result"
