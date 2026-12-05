@@ -15,7 +15,7 @@ if [ "${SW_TEST_VISIBLE:-0}" != 1 ]; then
   # A Wine session belongs to one display: never attach to a prefix whose session is already running (it is
   # probably the user's, on the real screen), and shut the session down when the test exits, so the user's next
   # SOLIDWORKS does not join background processes that live on the invisible display.
-  _hw="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/scripts/sw-env.sh"
+  _hw="${HERE:-$PWD}/scripts/sw-env.sh"   # callers set HERE to the repository root
   _hp="$("$_hw" bash -c 'echo $WINEPREFIX')"
   for _p in $(pgrep -f 'wineserver' 2>/dev/null); do
     if tr '\0' '\n' </proc/$_p/environ 2>/dev/null | grep -qx "WINEPREFIX=$_hp"; then
