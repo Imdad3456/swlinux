@@ -12,7 +12,7 @@
 #   sldim      [YOU] Installation Manager: serial, products, download+install. Ends with
 #              "Unzip failed" on SOLIDWORKS itself — expected. Prerequisites get installed.
 #   msi        [YOU: serial prompt] direct msiexec install of SOLIDWORKS with Wine workarounds
-#   extras     add-on products downloaded by sldIM (SOLIDWORKS CAM; needs patches 0003-0005)
+#   extras     add-ons downloaded by sldIM: CAM, eDrawings, Flow Simulation, Plastics, Visualize (+WPF fixes)
 #   launcher   desktop/menu entries + file associations
 #   run        [YOU] first start: activate the license (Help > Licenses later to deactivate)
 #   test       automated API tests (tests/swtest): part, fillet, save/reopen, STEP, assembly, drawing, Simulation
@@ -43,7 +43,15 @@ stage_sldim() {
   "$HERE/scripts/sw-env.sh" wineserver -k || true
 }
 stage_msi()      { "$HERE/scripts/install-sw-msi.sh" "$DL"; SW_DEPLOY_ONLY=1 "$HERE/scripts/build-wine-patches.sh"; "$HERE/scripts/register-addins.sh"; }
-stage_extras()   { "$HERE/scripts/install-extra-msi.sh" "$DL/cam/SOLIDWORKS CAM.msi"; SW_DEPLOY_ONLY=1 "$HERE/scripts/build-wine-patches.sh"; }
+stage_extras()   {
+  "$HERE/scripts/install-extra-msi.sh" "$DL/cam/SOLIDWORKS CAM.msi"
+  "$HERE/scripts/install-extra-msi.sh" "$(find "$DL/eDrawings" -maxdepth 2 -iname '*.msi' ! -iname '*-wine.msi' | head -1)"
+  SW_INSTALLDIR='C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS Flow Simulation' "$HERE/scripts/install-extra-msi.sh" "$DL/Flow Simulation/SOLIDWORKS Flow Simulation.msi"
+  "$HERE/scripts/install-extra-msi.sh" "$DL/plastics/SOLIDWORKS Plastics.msi"
+  "$HERE/scripts/install-extra-msi.sh" "$DL/visualize/SOLIDWORKS Visualize.msi"
+  "$HERE/scripts/wpf-fixes.sh" --no-hw-accel
+  SW_DEPLOY_ONLY=1 "$HERE/scripts/build-wine-patches.sh"
+}
 stage_launcher() { "$HERE/scripts/install-launcher.sh"; }
 stage_test()     { read -rp "Press Enter once SOLIDWORKS is activated and running... "; "$HERE/tests/swtest/run.sh"; }
 stage_run()      { echo ">>> Starting SOLIDWORKS; activate 'Automatically over the Internet'."; "$HOME/.local/share/solidworks-wine/bin/solidworks" & }

@@ -254,3 +254,20 @@ Rules: never write serials, e-mails or tokens here or in committed logs. Each en
   FeaDetail etc.; msdasql command_prop_GetProperties returns garbage property sets (vt invalid) — CAM tolerates it so far.
 - install.sh: new `extras` stage (CAM). Not yet tested: CAM toolpath generation; Flow Simulation, Plastics, Visualize,
   eDrawings MSIs (downloaded, not installed).
+
+## 2026-12-05 — Session 1m: eDrawings, Flow Simulation, Plastics, Visualize; Electrical assessment
+
+- Installed with scripts/install-extra-msi.sh (all msiexec-exit=0, registered): eDrawings 2026 (Common Files\eDrawings2026),
+  Flow Simulation (1.3 GB), Plastics (2.3 GB), Visualize (2.4 GB). Flow showed an InstallShield dialog
+  "A SOLIDWORKS Simulation installation already exists in the selected folder" (WISetCorrectINSTALLDIR derives its own
+  folder) — non-fatal; script now supports SW_INSTALLDIR to pass the folder and skip that action.
+- Add-ins load (swSuccess): Flow Simulation (bin\CFW\FW03.dll), Plastics (SimpoeWorks.dll), Visualize connector
+  (.NET), CAM. Pitfall: `wine reg query` output has CRLF — strip \r before using values as paths.
+- eDrawings: FileNotFoundException PresentationFramework.Aero2 → scripts/wpf-fixes.sh installs it from the cached
+  ndp48 installer (KB4486153 cab, MSIL build) into GAC_MSIL + WPF dirs. Then black WPF popups/shadows on mouse-over
+  (user screenshot) → HKCU\Software\Microsoft\Avalon.Graphics DisableHWAcceleration=1. Awaiting user check.
+- Visualize: main process runs; PluginHost crashes (FileLoadException) on optional Maya/Alias importers
+  (OpenMaya.dll, libalias_api.dll absent on any system without Autodesk). Awaiting user check of window/viewport.
+- Electrical: not downloaded. Needs Microsoft SQL Server (bundled Express) + Collaborative Server service; no evidence
+  SQL Server Express runs under Wine. Candidate: native mssql-server for Linux (container) + Electrical under Wine.
+- Pitfall again: `pkill -f <pattern>` kills the calling shell when the pattern is in its own argv. Use pgrep + /proc cmdline.

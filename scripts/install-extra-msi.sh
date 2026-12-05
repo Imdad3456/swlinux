@@ -4,7 +4,8 @@
 #   - deferred custom actions that would abort the install are set to continue on error (+64)
 #   - command line passed through a .bat (Wine's msiexec re-quotes argv with spaces)
 #   - all features (ADDLOCAL=ALL; Wine's msi does not add FollowParent/required children on its own)
-# Usage: scripts/install-extra-msi.sh "<download dir>/cam/SOLIDWORKS CAM.msi" [EXTRA_PROP=VALUE ...]
+# Usage: [SW_INSTALLDIR='C:\Program Files\SOLIDWORKS Corp\<Product>'] scripts/install-extra-msi.sh "<dir>/<product>.msi" [PROP=VALUE ...]
+#        (no trailing backslash on SW_INSTALLDIR: it would escape the closing quote)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 W="$HERE/scripts/sw-env.sh"
@@ -29,6 +30,13 @@ SQL "SELECT \`Action\`,\`Type\` FROM \`CustomAction\`" | while IFS=$'\t' read -r
     echo "  $a: $t -> $((t + 64))"
   fi
 done
+# Optional INSTALLDIR (what sldIM passes). With it, skip InstallShield's WISetCorrectINSTALLDIR, which otherwise
+# derives a folder itself and (Flow Simulation) aborts with "A SOLIDWORKS Simulation installation already exists".
+if [ -n "${SW_INSTALLDIR:-}" ]; then
+  SQL "UPDATE \`InstallExecuteSequence\` SET \`Condition\`='0' WHERE \`Action\`='WISetCorrectINSTALLDIR'" >/dev/null || true
+  SQL "UPDATE \`InstallUISequence\` SET \`Condition\`='0' WHERE \`Action\`='WISetCorrectINSTALLDIR'" >/dev/null || true
+  echo "  INSTALLDIR=$SW_INSTALLDIR (WISetCorrectINSTALLDIR disabled)"
+fi
 WMSI="$(dirname "$MSI")/$(basename "$MSI" .msi)-wine.msi"   # next to the original so its cabinets resolve
 cp "$TOOLS/extra.msi" "$WMSI"
 
@@ -36,7 +44,7 @@ step "msiexec"
 WMSI_W="$("$W" winepath -w "$WMSI")"
 cat > "$TOOLS/install-extra.bat" <<EOF
 @echo off
-msiexec.exe /i "$WMSI_W" ADDLOCAL=ALL SLDIM=1 REBOOT=ReallySuppress MSIRESTARTMANAGERCONTROL=Disable ARPSYSTEMCOMPONENT=1 $* /qn /norestart /l*v "C:\\swtools\\$NAME-msi.log"
+msiexec.exe /i "$WMSI_W" ${SW_INSTALLDIR:+INSTALLDIR=\"$SW_INSTALLDIR\"} ADDLOCAL=ALL SLDIM=1 REBOOT=ReallySuppress MSIRESTARTMANAGERCONTROL=Disable ARPSYSTEMCOMPONENT=1 $* /qn /norestart /l*v "C:\\swtools\\$NAME-msi.log"
 echo msiexec-exit=%ERRORLEVEL%
 EOF
 WINEDEBUG="${WINEDEBUG:-err+msi}" "$W" wine cmd /c 'C:\swtools\install-extra.bat' 2> "$TOOLS/$NAME-msi-wine.err" | tr -d '\r' || true
