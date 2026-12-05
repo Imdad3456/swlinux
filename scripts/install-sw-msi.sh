@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Install SOLIDWORKS from the sldIM download folder directly with msiexec, working around the
+# parts of the MSI that fail under Wine. Run AFTER sldIM has stored the serial and installed the
+# prerequisites (the serial is read by SOLIDWORKS from HKLM\Software\SolidWorks\Licenses; this
+# script never handles it).
+#
+# Usage: scripts/install-sw-msi.sh ["<download dir>/SOLIDWORKS 2026 SP05.2"]
+# Env:   SW_FEATURES="A,B,C"  feature list (default: config/features.txt)
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+W="$HERE/scripts/sw-env.sh"
+SRC="${1:-$HOME/Downloads/SOLIDWORKS Downloads/SOLIDWORKS 2026 SP05.2}"
+DATA="$SRC/swwi/data"
+PREFIX="$("$W" bash -c 'echo $WINEPREFIX')"
+TOOLS="$PREFIX/drive_c/swtools"
+INSTALLDIR_W='C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\'
+INSTALLDIR_U="$PREFIX/drive_c/Program Files/SOLIDWORKS Corp/SOLIDWORKS"
+mkdir -p "$HERE/logs" "$TOOLS"
+LOG="$HERE/logs/install-sw-msi-$(date +%Y%m%d-%H%M%S).log"
+exec > >(tee -a "$LOG") 2>&1
+step() { printf '\n[%s] === %s ===\n' "$(date +%T)" "$*"; }
+
+[ -f "$DATA/solidworks.msi" ] || { echo "no solidworks.msi in $DATA" >&2; exit 1; }
+x86_64-w64-mingw32-gcc -municode -O1 -o "$TOOLS/msisql.exe" "$HERE/tools/msisql.c" -lmsi
+SQL() { "$W" wine 'C:\swtools\msisql.exe' 'C:\swtools\sw.msi' "$@"; }
+
+step "Patched copy of the MSI (cabinets are resolved from the original folder via SourceDir)"
+cp "$DATA/solidworks.msi" "$TOOLS/sw.msi"
+# Wine's msi.dll overflows a stack buffer on long '/'-style paths: always use C:\swtools\sw.msi
+SQL "UPDATE \`InstallExecuteSequence\` SET \`Condition\`='0' WHERE \`Action\`='InstallSpatialIOP'"
+for ca in SWRegistration SldToolboxUpdater UpdateBrowserData WriteToolboxStandardsXML; do
+  t="$(SQL "SELECT \`Type\` FROM \`CustomAction\` WHERE \`Action\`='$ca'" 2>/dev/null | head -1 | tr -d '\r')"
+  [ -n "$t" ] || { echo "  $ca: not found"; continue; }
+  if (( (t & 64) == 0 )); then
+    SQL "UPDATE \`CustomAction\` SET \`Type\`=$((t + 64)) WHERE \`Action\`='$ca'"
+    echo "  $ca: type $t -> $((t + 64)) (continue on error)"
+  fi
+done
+cp "$TOOLS/sw.msi" "$DATA/solidworks-wine.msi"
+
+step "Feature list (+ ancestors and FollowParent descendants; Wine's msi does not add them)"
+FEAT="${SW_FEATURES:-$(grep -v '^#' "$HERE/config/features.txt" | paste -sd,)}"
+SQL "SELECT \`Feature\`,\`Feature_Parent\`,\`Attributes\` FROM \`Feature\`" 2>/dev/null | tr -d '\r' > "$TOOLS/features.tsv"
+ADDLOCAL="$(python3 -I - "$TOOLS/features.tsv" "$FEAT" <<'EOF'
+import sys
+rows = [l.rstrip('\n').split('\t') for l in open(sys.argv[1]) if l.strip()]
+parent = {r[0]: (r[1] if len(r) > 1 else '') for r in rows}
+attrs = {r[0]: int(r[2]) if len(r) > 2 and r[2].lstrip('-').isdigit() else 0 for r in rows}
+children = {}
+for f, p in parent.items():
+    children.setdefault(p, []).append(f)
+want = [f for f in sys.argv[2].split(',') if f]
+missing = [f for f in want if f not in parent]
+if missing: print('unknown features: ' + ','.join(missing), file=sys.stderr)
+sel = set()
+def add_down(f):
+    for c in children.get(f, []):
+        if attrs.get(c, 0) & 0x4 and c not in sel:   # msidbFeatureAttributesFollowParent
+            sel.add(c); add_down(c)
+for f in want:
+    if f not in parent: continue
+    sel.add(f); add_down(f)
+    p = parent[f]
+    while p:
+        sel.add(p); p = parent.get(p, '')
+print(','.join(sorted(sel)))
+EOF
+)"
+echo "ADDLOCAL: $(tr ',' '\n' <<<"$ADDLOCAL" | wc -l) features"
+echo "$ADDLOCAL" | tr ',' '\n' > "$TOOLS/addlocal.txt"
+
+step "spatialiop.zip (replaces the InstallSpatialIOP custom action, which needs the shell zip API)"
+mkdir -p "$INSTALLDIR_U/spiop/files"
+7z x -y -o"$INSTALLDIR_U/spiop/files" "$DATA/spatialiop.zip" >/dev/null
+du -sh "$INSTALLDIR_U/spiop/files"
+
+step "msiexec"
+DATA_W="$("$W" winepath -w "$DATA")"
+cat > "$TOOLS/install-sw.bat" <<EOF
+@echo off
+msiexec.exe /i "$DATA_W\\solidworks-wine.msi" TRANSFORMS="$DATA_W\\1033.mst" INSTALLDIR="$INSTALLDIR_W" ADDLOCAL=$ADDLOCAL SLDIM=1 REBOOT=ReallySuppress MSIRESTARTMANAGERCONTROL=Disable TOOLBOXFOLDER="C:\\SOLIDWORKS Data\\" OFFICEOPTION=3 ARPSYSTEMCOMPONENT=1 /qn /norestart /l*v "C:\\swtools\\solidworks-msi.log"
+echo msiexec-exit=%ERRORLEVEL%
+EOF
+WINEDEBUG="${WINEDEBUG:-err+msi}" "$W" wine cmd /c 'C:\swtools\install-sw.bat' 2> "$TOOLS/solidworks-msi-wine.err" | tr -d '\r'
+python3 -I "$HERE/scripts/redact-log.py" "$TOOLS/solidworks-msi.log" "$TOOLS/solidworks-msi-wine.err" || true
+cp "$TOOLS/solidworks-msi.log" "$HERE/logs/" 2>/dev/null || true
+
+step "Result"
+ls -la "$INSTALLDIR_U/SLDWORKS.exe" 2>&1 || true
+grep -aE 'Product: .*(completed|failed)|Installation (success|failed)|return value 3' "$TOOLS/solidworks-msi.log" 2>/dev/null | tr -d '\r' | head -20 || true

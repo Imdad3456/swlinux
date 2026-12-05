@@ -1,0 +1,15 @@
+# SOLIDWORKS MSI features (from sldIM's ADDLOCAL for the Student Edition selection)
+FeatureWorks
+SolidWorksToolbox
+SolidWorksRoutedsystems
+SolidWorksUtilities
+ScanTo3D
+CoreSolidWorksTaskScheduler
+TolAnalyst
+Simulation
+Motion
+SolidWorksCosting
+SolidWorksDesignChecker
+ExampleFiles
+Manuals
+HelpFiles
