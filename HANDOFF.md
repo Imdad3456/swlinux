@@ -22,7 +22,7 @@ unless marked otherwise.
 | State root (`SW_HOME`) | `~/.local/share/solidworks-wine` |
 | Main prefix (owner's install) | `$SW_HOME/prefix` |
 | Experiment prefix (reflink clone of main, 12:25 today) | `$SW_HOME/prefix-rt` |
-| Runtimes | `$SW_HOME/runtimes/wine-11.23-sw{1,2,3,4test,4pre,4pre2,4pre3}`; active = symlink `$SW_HOME/runtime-current` |
+| Runtimes | `$SW_HOME/runtimes/wine-11.23-sw{1,2,3,4test,4pre,4pre2,4pre3}`; and final `wine-11.23-sw4`; active = symlink `$SW_HOME/runtime-current` |
 | Wine source + build tree | `$SW_HOME/src/runtime/wine` (patched in place), `$SW_HOME/src/runtime/build` |
 | Backups (btrfs reflink, `swlinux backup list`) | `$SW_HOME/backups/` — latest `*-pre-sw4`, `*-pre-sw3`, `*-original-working` |
 | Installed CLI | `~/.local/bin/swlinux` -> `$SW_HOME/app/current/swlinux` (app copy is release 0.9.0, older than the repo) |
@@ -30,8 +30,9 @@ unless marked otherwise.
 
 ## Current state of the owner's install
 
-- Runtime **`wine-11.23-sw4pre3`** (main prefix), `swlinux verify` clean. Rollback: `swlinux runtime use wine-11.23-sw4pre2`
-  (or `sw3`), full rollback: `swlinux backup restore <name>-pre-sw4`.
+- Runtime **`wine-11.23-sw4`** (main prefix). After the switch Wine reported 11.23 Staging and SOLIDWORKS and
+  all five installed add-ons were registered. The owner has yet to reopen SOLIDWORKS on sw4.
+  Rollback: `swlinux runtime use wine-11.23-sw4pre3`; full rollback: `swlinux backup restore 20261205-162803-pre-sw4-final`.
 - `sw4pre3` = the released `sw3` build + DLLs rebuilt from the same tree with patches **0007, 0008, 0009**
   (msdasql.dll, msado15.dll, win32u.so). It is an *interim* runtime, see task 1.
 - Confirmed by the owner today: CAM loads and works; Simplified Interface setting persists; window can be
@@ -52,15 +53,13 @@ Earlier patches 0001–0006 and staging 0001 are described in README.md.
 
 ## Open tasks (priority order)
 
-1. **Deploy the validated sw4 build when SOLIDWORKS is closed.** Clean `wine-11.23-sw4` built from the pinned Wine
-   and staging tags with all ten project patches and a glibc 2.35 requirement. On the clone: core 11/11, features
-   7/7 (+3 intentional skips), add-ins 11/11, CAM loaded with a part open and stayed up for 60 s, and ADO/ODBC
-   47/47. Before testing, the fresh runtime needed an explicit `wineboot -u` on the clone with
-   `WINEDLLOVERRIDES=mscoree,mshtml=`. The installer integration suite passed 18/18 from the unpacked release.
-   Both verified archives and their checksums are in `$SW_HOME/dist/sw4/`. The main prefix still runs sw4pre3.
-   With SOLIDWORKS closed, use this checkout's `./swlinux backup create pre-sw4-final`, then
-   `./swlinux runtime install "$SW_HOME/dist/sw4/wine-11.23-sw4-x86_64.tar.xz"`. Verify before running
-   `./swlinux self-install`. The checkout's backup command excludes SOLIDWORKS crash reports.
+1. **sw4 deployed.** Clean build from the pinned Wine and staging tags with all ten project patches and a
+   glibc 2.35 requirement. On the clone: core 11/11, features 7/7 (+3 intentional skips), add-ins 11/11, CAM
+   loaded with a part open and stayed up for 60 s, and ADO/ODBC 47/47. The unpacked release passed 18/18
+   installer checks. Verified archives and checksums are in `$SW_HOME/dist/sw4/`. The main install was backed
+   up with crash reports excluded, switched to sw4, and the installed CLI now targets revision 4. If
+   `clean-overlays.sh` stalls on the first Wine command after a fresh switch, finish the bounded
+   `wineboot -u` with `WINEDLLOVERRIDES=mscoree,mshtml=` before retrying the cleanup.
 2. **Dropped clicks resolved.** The owner confirmed on 2026-12-05 that clicks work normally after patch 0009.
    If it recurs, investigate XWayland focus via `_NET_WM_STATE` (`xprop`), `UseTakeFocus`
    (HKCU\Software\Wine\X11 Driver), and winex11 focus handling. `tools/bin/winlist.exe -v` prints
