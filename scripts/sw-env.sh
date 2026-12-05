@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Run a command in the SOLIDWORKS Wine environment.
+#   scripts/sw-env.sh wine <args>      scripts/sw-env.sh winetricks -q <verb>
+# - Isolated prefix (default ~/.local/share/solidworks-wine/prefix, override SW_PREFIX)
+# - Hides /dev/ntsync inside a bubblewrap namespace (Wine falls back to server-side
+#   sync; ntsync asserted under .NET load per solidworks-wine FIXES.md).
+#   Set SW_NTSYNC=1 to keep ntsync.
+# Every command (including `wineserver -k`) must go through this wrapper so all
+# processes share the same wineserver.
+set -euo pipefail
+
+SW_PREFIX="${SW_PREFIX:-$HOME/.local/share/solidworks-wine/prefix}"
+SW_STATE="$(dirname "$SW_PREFIX")"
+export WINEPREFIX="$SW_PREFIX"
+export WINEARCH=win64
+export WINEDEBUG="${WINEDEBUG:--all}"
+export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-}"
+mkdir -p "$SW_STATE"
+
+[ $# -ge 1 ] || { echo "usage: $0 <command> [args...]" >&2; exit 2; }
+
+if [ "${SW_NTSYNC:-0}" = 1 ] || [ ! -e /dev/ntsync ]; then
+  exec "$@"
+fi
+
+NOSYNC="$SW_STATE/.no-ntsync"
+[ -e "$NOSYNC" ] || { : > "$NOSYNC"; chmod 000 "$NOSYNC"; }
+
+exec bwrap --dev-bind / / --bind "$NOSYNC" /dev/ntsync --die-with-parent -- "$@"
