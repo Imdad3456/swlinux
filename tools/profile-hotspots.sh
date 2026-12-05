@@ -5,13 +5,15 @@
 # unstripped DLLs of the runtime build tree; SOLIDWORKS DLLs are reported as module+offset.
 set -u
 SECS="${1:-20}"; PID="${2:-}"
+# Re-analyse a saved recording: REANALYZE=<path prefix without extension> tools/profile-hotspots.sh <seconds> <pid>
 command -v perf >/dev/null || { echo "perf not installed: sudo pacman -S perf" >&2; exit 1; }
 if [ -z "$PID" ]; then
   PID=$(for p in $(pgrep -if 'SLDWORKS.exe'); do case "$(tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null)" in C:*)
           pf=$(tr '\0' '\n' </proc/$p/environ 2>/dev/null | grep ^WINEPREFIX=); case "$pf" in */prefix) echo $p;; esac;; esac; done | head -1)
 fi
 [ -n "$PID" ] || { echo "SOLIDWORKS (main prefix) is not running" >&2; exit 1; }
-OUT="$HOME/.local/share/solidworks-wine/logs/profile-$(date +%Y%m%d-%H%M%S)"; mkdir -p "$(dirname "$OUT")"
+OUT="${REANALYZE:-$HOME/.local/share/solidworks-wine/logs/profile-$(date +%Y%m%d-%H%M%S)}"; mkdir -p "$(dirname "$OUT")"
+if [ -z "${REANALYZE:-}" ]; then
 cp /proc/$PID/maps "$OUT.maps"
 # PE modules (SOLIDWORKS DLLs live in anonymous memory under Wine, so /proc/maps cannot name them)
 W="$(cd "$(dirname "$0")/.." && pwd)/scripts/sw-env.sh"
@@ -24,9 +26,14 @@ for t in /proc/$PID/task/*; do echo "$(basename $t) $(cat $t/comm 2>/dev/null)";
 WS=$(for p in $(pgrep -x wineserver; pgrep -f 'bin/wineserver'); do tr '\0' '\n' </proc/$p/environ 2>/dev/null | grep -qx "WINEPREFIX=$SW_PREFIX" && echo $p; done | sort -u | head -1)
 echo "sampling pid $PID for $SECS s — use SOLIDWORKS now (open the slow menus repeatedly)..."
 perf record -q -F 499 -p "$PID${WS:+,$WS}" -o "$OUT.data" -- sleep "$SECS" 2>/dev/null
-perf script -i "$OUT.data" -F pid,tid,ip 2>/dev/null | awk -v ws="${WS:-0}" '$1 != ws {print $2, $3}' > "$OUT.samples"
+perf script -i "$OUT.data" -F pid,tid,ip 2>/dev/null | awk -v ws="${WS:-0}" '{split($1, a, "/"); if (a[1] != ws) print a[2], $2}' > "$OUT.samples"
 if [ -n "$WS" ]; then cp /proc/$WS/maps "$OUT.wsmaps" 2>/dev/null
-  perf script -i "$OUT.data" -F pid,ip,sym,dso 2>/dev/null | awk -v ws="$WS" '$1 == ws {$1=""; $2=""; print}' > "$OUT.wssamples"; fi
+  perf script -i "$OUT.data" -F pid,ip,sym,dso 2>/dev/null | awk -v ws="$WS" '$1 == ws {$1=""; $2=""; print}' > "$OUT.wssamples"; echo "$WS" > "$OUT.wspid"; fi
+else
+  WS="$(cat "$OUT.wspid" 2>/dev/null)"; [ -n "$WS" ] || WS=$(perf script -i "$OUT.data" -F pid,dso 2>/dev/null | awk '/wineserver/{print $1; exit}')
+  perf script -i "$OUT.data" -F pid,tid,ip 2>/dev/null | awk -v ws="${WS:-0}" '{split($1, a, "/"); if (a[1] != ws) print a[2], $2}' > "$OUT.samples"
+  [ -n "$WS" ] && perf script -i "$OUT.data" -F pid,ip,sym,dso 2>/dev/null | awk -v ws="$WS" '$1 == ws {$1=""; $2=""; print}' > "$OUT.wssamples"
+fi
 BUILD="$HOME/.local/share/solidworks-wine/src/runtime/build"
 SECS="$SECS" python3 -I - "$OUT" "$PID" "$BUILD" <<'PY' | tee "$OUT.txt"
 import sys, collections, os, subprocess, bisect
