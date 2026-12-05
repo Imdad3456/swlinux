@@ -1,0 +1,95 @@
+From: swlinux
+Subject: [PATCH] win32u: memory DC OpenGL copies honour 24 bpp bitmaps and reset the pixel store state
+
+flush_memory_dc() assumed 32 bpp (height = biSizeImage / 4 / width, GL_BGRA) and inherited the application's
+GL_PACK/UNPACK state. SOLIDWORKS renders image exports and file preview thumbnails into 24 bpp memory DCs:
+rows were sheared and repeated (and the copy overran the bitmap). Use the DIB's depth and height, GL_BGR for
+24 bpp, DWORD-aligned rows, and save/restore the pixel store state and pixel buffer bindings around the copy.
+---
+--- a/dlls/win32u/opengl.c
++++ b/dlls/win32u/opengl.c
+@@ -2560,12 +2560,44 @@
+ 
+         if (!get_image_from_bitmap( bmp, info, &bits, &src ))
+         {
+-            int width = info->bmiHeader.biWidth, height = info->bmiHeader.biSizeImage / 4 / width;
++            int width = info->bmiHeader.biWidth, height = abs( info->bmiHeader.biHeight );
+             struct opengl_drawable *drawable = dc->opengl_drawable;
++            /* DIB rows are DWORD aligned; 24 bpp bitmaps (e.g. SOLIDWORKS image export) hold BGR triplets */
++            GLenum format = info->bmiHeader.biBitCount == 24 ? GL_BGR : GL_BGRA;
++            GLint pack[5], unpack[5], pack_buffer = 0, unpack_buffer = 0;
++
++            if (info->bmiHeader.biBitCount != 24 && info->bmiHeader.biBitCount != 32)
++                FIXME( "unsupported memory DC bitmap depth %u\n", info->bmiHeader.biBitCount );
+ 
+             make_thread_context_current( context->root_context, drawable );
+             opengl_drawable_flush( drawable, 0, GL_FLUSH_ACTIVATE );
+ 
++            /* the application's pixel store state must not affect the copy */
++            funcs->p_glGetIntegerv( GL_PACK_ALIGNMENT, &pack[0] );
++            funcs->p_glGetIntegerv( GL_PACK_ROW_LENGTH, &pack[1] );
++            funcs->p_glGetIntegerv( GL_PACK_SKIP_ROWS, &pack[2] );
++            funcs->p_glGetIntegerv( GL_PACK_SKIP_PIXELS, &pack[3] );
++            funcs->p_glGetIntegerv( GL_PACK_SWAP_BYTES, &pack[4] );
++            funcs->p_glGetIntegerv( GL_UNPACK_ALIGNMENT, &unpack[0] );
++            funcs->p_glGetIntegerv( GL_UNPACK_ROW_LENGTH, &unpack[1] );
++            funcs->p_glGetIntegerv( GL_UNPACK_SKIP_ROWS, &unpack[2] );
++            funcs->p_glGetIntegerv( GL_UNPACK_SKIP_PIXELS, &unpack[3] );
++            funcs->p_glGetIntegerv( GL_UNPACK_SWAP_BYTES, &unpack[4] );
++            funcs->p_glGetIntegerv( GL_PIXEL_PACK_BUFFER_BINDING, &pack_buffer );
++            funcs->p_glGetIntegerv( GL_PIXEL_UNPACK_BUFFER_BINDING, &unpack_buffer );
++            funcs->p_glPixelStorei( GL_PACK_ALIGNMENT, 4 );
++            funcs->p_glPixelStorei( GL_PACK_ROW_LENGTH, 0 );
++            funcs->p_glPixelStorei( GL_PACK_SKIP_ROWS, 0 );
++            funcs->p_glPixelStorei( GL_PACK_SKIP_PIXELS, 0 );
++            funcs->p_glPixelStorei( GL_PACK_SWAP_BYTES, 0 );
++            funcs->p_glPixelStorei( GL_UNPACK_ALIGNMENT, 4 );
++            funcs->p_glPixelStorei( GL_UNPACK_ROW_LENGTH, 0 );
++            funcs->p_glPixelStorei( GL_UNPACK_SKIP_ROWS, 0 );
++            funcs->p_glPixelStorei( GL_UNPACK_SKIP_PIXELS, 0 );
++            funcs->p_glPixelStorei( GL_UNPACK_SWAP_BYTES, 0 );
++            if (pack_buffer) funcs->p_glBindBuffer( GL_PIXEL_PACK_BUFFER, 0 );
++            if (unpack_buffer) funcs->p_glBindBuffer( GL_PIXEL_UNPACK_BUFFER, 0 );
++
+             if (write && drawable->draw_fbo)
+             {
+                 GLint prev, front;
+@@ -2575,22 +2607,35 @@
+                 funcs->p_glGetFramebufferAttachmentParameteriv( GL_DRAW_FRAMEBUFFER, drawable_buffer_from_buffer( drawable, GL_FRONT_LEFT ),
+                                                                 GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &front );
+                 funcs->p_glBindTexture( GL_TEXTURE_2D, front );
+-                funcs->p_glTexSubImage2D( GL_TEXTURE_2D, 0, 0, 0, width, height, GL_BGRA, GL_UNSIGNED_BYTE, bits.ptr );
++                funcs->p_glTexSubImage2D( GL_TEXTURE_2D, 0, 0, 0, width, height, format, GL_UNSIGNED_BYTE, bits.ptr );
+                 funcs->p_glBindTexture( GL_TEXTURE_2D, prev );
+             }
+             else if (write)
+             {
+                 funcs->p_glBindFramebuffer( GL_READ_FRAMEBUFFER, drawable->draw_fbo );
+                 funcs->p_glDrawBuffer( drawable_buffer_from_buffer( drawable, GL_FRONT_LEFT ) );
+-                funcs->p_glDrawPixels( width, height, GL_BGRA, GL_UNSIGNED_BYTE, bits.ptr );
++                funcs->p_glDrawPixels( width, height, format, GL_UNSIGNED_BYTE, bits.ptr );
+             }
+             else
+             {
+                 funcs->p_glBindFramebuffer( GL_READ_FRAMEBUFFER, drawable->read_fbo );
+                 funcs->p_glReadBuffer( drawable_buffer_from_buffer( drawable, GL_FRONT_LEFT ) );
+-                funcs->p_glReadPixels( 0, 0, width, height, GL_BGRA, GL_UNSIGNED_BYTE, bits.ptr );
++                funcs->p_glReadPixels( 0, 0, width, height, format, GL_UNSIGNED_BYTE, bits.ptr );
+             }
+ 
++            funcs->p_glPixelStorei( GL_PACK_ALIGNMENT, pack[0] );
++            funcs->p_glPixelStorei( GL_PACK_ROW_LENGTH, pack[1] );
++            funcs->p_glPixelStorei( GL_PACK_SKIP_ROWS, pack[2] );
++            funcs->p_glPixelStorei( GL_PACK_SKIP_PIXELS, pack[3] );
++            funcs->p_glPixelStorei( GL_PACK_SWAP_BYTES, pack[4] );
++            funcs->p_glPixelStorei( GL_UNPACK_ALIGNMENT, unpack[0] );
++            funcs->p_glPixelStorei( GL_UNPACK_ROW_LENGTH, unpack[1] );
++            funcs->p_glPixelStorei( GL_UNPACK_SKIP_ROWS, unpack[2] );
++            funcs->p_glPixelStorei( GL_UNPACK_SKIP_PIXELS, unpack[3] );
++            funcs->p_glPixelStorei( GL_UNPACK_SWAP_BYTES, unpack[4] );
++            if (pack_buffer) funcs->p_glBindBuffer( GL_PIXEL_PACK_BUFFER, pack_buffer );
++            if (unpack_buffer) funcs->p_glBindBuffer( GL_PIXEL_UNPACK_BUFFER, unpack_buffer );
++
+             make_client_context_current();
+         }
+         GDI_ReleaseObj( dc->hBitmap );

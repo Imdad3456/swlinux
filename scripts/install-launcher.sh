@@ -11,6 +11,7 @@ APPS="$HOME/.local/share/applications"
 mkdir -p "$BIN" "$STATE/logs" "$APPS"
 
 install -m 755 "$HERE/scripts/sw-env.sh" "$BIN/sw-env.sh"
+install -m 755 "$HERE/scripts/session-reaper.sh" "$BIN/session-reaper"
 cat > "$BIN/solidworks" <<'EOF'
 #!/usr/bin/env bash
 # SOLIDWORKS 2026 launcher (installed by install-launcher.sh).
@@ -38,9 +39,14 @@ done
 cd "$("$W" bash -c 'echo $WINEPREFIX')/drive_c" 2>/dev/null || true
 if [ "${SW_LOG:-0}" = 1 ]; then
   LOG="$(dirname "$BIN")/logs/solidworks-$(date +%Y%m%d-%H%M%S).log"
-  WINEDEBUG="${WINEDEBUG:-err+all,warn+module}" exec "$W" wine "$EXE" "${args[@]}" >"$LOG" 2>&1
+  WINEDEBUG="${WINEDEBUG:-err+all,warn+module}" "$W" wine "$EXE" "${args[@]}" >"$LOG" 2>&1
+else
+  "$W" wine "$EXE" "${args[@]}" >/dev/null 2>&1
 fi
-exec "$W" wine "$EXE" "${args[@]}" >/dev/null 2>&1
+rc=$?
+# SOLIDWORKS has exited: end the Wine session (services, network listeners) once nothing else runs in it.
+[ -x "$BIN/session-reaper" ] && setsid -f "$BIN/session-reaper" >/dev/null 2>&1 </dev/null
+exit $rc
 EOF
 chmod 755 "$BIN/solidworks"
 
