@@ -1,0 +1,314 @@
+#!/usr/bin/env bash
+# swlinux — SOLIDWORKS on Linux: install, run and maintain the compatibility environment.
+# Run `swlinux help` for commands. Data: $SW_HOME (~/.local/share/solidworks-wine), settings:
+# ~/.config/solidworks-linux/settings.conf. Never handles license keys except to pass a serial you type to msiexec.
+set -uo pipefail
+APP="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+VERSION="$(cat "$APP/VERSION" 2>/dev/null || echo dev)"
+export SW_HOME="${SW_HOME:-${SW_STATE:-$HOME/.local/share/solidworks-wine}}"
+export SW_STATE="$SW_HOME"
+CFG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/solidworks-linux"; SETTINGS="$CFG_DIR/settings.conf"
+W="$APP/scripts/sw-env.sh"
+STATEFILE="$SW_HOME/install.state"
+. "$APP/config/runtime.conf"
+RT_NAME="wine-$WINE_VERSION-sw$RUNTIME_REV"
+
+c_ok=$'\e[32m'; c_warn=$'\e[33m'; c_err=$'\e[31m'; c_off=$'\e[0m'; [ -t 1 ] || { c_ok=; c_warn=; c_err=; c_off=; }
+ok()   { printf '%s[ ok ]%s %s\n' "$c_ok" "$c_off" "$*"; }
+warn() { printf '%s[warn]%s %s\n' "$c_warn" "$c_off" "$*"; WARNS=$((WARNS+1)); }
+fail() { printf '%s[FAIL]%s %s\n' "$c_err" "$c_off" "$*"; FAILS=$((FAILS+1)); }
+die()  { printf '%serror:%s %s\n' "$c_err" "$c_off" "$*" >&2; exit 1; }
+WARNS=0; FAILS=0
+progress() { echo "PROGRESS $1 $2"; }      # parsed by the graphical installer
+mark()  { mkdir -p "$SW_HOME"; grep -qx "$1" "$STATEFILE" 2>/dev/null || echo "$1" >> "$STATEFILE"; }
+done_() { grep -qx "$1" "$STATEFILE" 2>/dev/null; }
+swpid() { for p in $(pgrep -if 'SLDWORKS.exe' 2>/dev/null); do case "$(tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null)" in C:*) echo "$p";; esac; done | head -1; }
+
+# ---------------------------------------------------------------- distribution / hardware detection
+detect_distro() {
+  . /etc/os-release 2>/dev/null || true
+  DISTRO_ID="${ID:-unknown}"; DISTRO_LIKE="${ID_LIKE:-}"; DISTRO_NAME="${PRETTY_NAME:-$DISTRO_ID}"
+  IMMUTABLE=0; { [ -e /run/ostree-booted ] || [ "${VARIANT_ID:-}" = kinoite ] || [ "${VARIANT_ID:-}" = silverblue ]; } && IMMUTABLE=1
+  case " $DISTRO_ID $DISTRO_LIKE " in
+    *" arch "*|*" cachyos "*|*" endeavouros "*|*" manjaro "*) PKG=pacman ;;
+    *" ubuntu "*|*" debian "*|*" linuxmint "*|*" pop "*)        PKG=apt ;;
+    *" fedora "*|*" rhel "*|*" bazzite "*)                       PKG=dnf ;;
+    *" opensuse"*|*" suse "*)                                    PKG=zypper ;;
+    *) PKG=unknown ;;
+  esac
+  [ $IMMUTABLE = 1 ] && [ "$PKG" = dnf ] && PKG=rpm-ostree
+}
+# packages: tools needed at install/run time + libraries the pinned runtime links against
+deps_for() {
+  case "$1" in
+    pacman) echo "bubblewrap 7zip cabextract python unzip curl mesa-utils freetype2 fontconfig gnutls libx11 libxext libxrandr libxcomposite libxcursor libxi vulkan-icd-loader mesa noto-fonts ttf-dejavu" ;;
+    apt) echo "bubblewrap 7zip cabextract python3 unzip curl mesa-utils libfreetype6 libfontconfig1 libgnutls30 libx11-6 libxext6 libxrandr2 libxcomposite1 libxcursor1 libxi6 libvulkan1 libgl1 libegl1 fonts-noto-core fonts-dejavu-core" ;;
+    dnf|rpm-ostree) echo "bubblewrap 7zip cabextract python3 unzip curl glx-utils freetype fontconfig gnutls libX11 libXext libXrandr libXcomposite libXcursor libXi vulkan-loader mesa-libGL mesa-libEGL google-noto-sans-fonts dejavu-sans-fonts" ;;
+    zypper) echo "bubblewrap 7zip cabextract python3 unzip curl Mesa-demo-x libfreetype6 fontconfig libgnutls30 libX11-6 libXext6 libXrandr2 libXcomposite1 libXcursor1 libXi6 libvulkan1 Mesa-libGL1 Mesa-libEGL1 noto-sans-fonts dejavu-fonts" ;;
+  esac
+}
+detect_gpu() {
+  GPUS="$(lspci -nn 2>/dev/null | grep -Ei 'vga|3d|display' | sed -E 's/^[^ ]+ [^:]+: //')"
+  GPU_VENDORS=""; echo "$GPUS" | grep -qi 'nvidia' && GPU_VENDORS+=" nvidia"
+  echo "$GPUS" | grep -Eqi 'amd|ati' && GPU_VENDORS+=" amd"; echo "$GPUS" | grep -qi 'intel' && GPU_VENDORS+=" intel"
+  GPU_COUNT="$(echo "$GPUS" | grep -c . || true)"
+  GL_RENDERER="$(glxinfo -B 2>/dev/null | sed -n 's/.*OpenGL renderer string: //p')"
+  GL_VERSION="$(glxinfo -B 2>/dev/null | sed -n 's/.*Max compat profile version: //p')"
+}
+
+# ---------------------------------------------------------------- commands
+cmd_check() {
+  detect_distro; detect_gpu
+  echo "swlinux $VERSION — system check"
+  [ "$(uname -m)" = x86_64 ] && ok "architecture x86_64" || fail "x86_64 required (found $(uname -m))"
+  ok "distribution: $DISTRO_NAME (package manager: $PKG$([ $IMMUTABLE = 1 ] && echo ', immutable'))"
+  case "$DISTRO_ID" in arch|cachyos) ok "distribution validated: $DISTRO_ID";;
+    *) warn "distribution $DISTRO_ID is not validated yet (see docs/COMPATIBILITY.md)";; esac
+  local kmaj kmin; IFS=. read -r kmaj kmin _ <<<"$(uname -r)"; ok "kernel $(uname -r)"
+  [ -e /dev/ntsync ] && ok "ntsync device present (kept off by default; swlinux settings SW_NTSYNC=1)" || ok "no ntsync device (not required)"
+  local mem; mem=$(awk '/MemTotal/{print int($2/1048576)}' /proc/meminfo)
+  [ "$mem" -ge 15 ] && ok "RAM ${mem} GiB" || { [ "$mem" -ge 11 ] && warn "RAM ${mem} GiB (16 GiB recommended)" || fail "RAM ${mem} GiB (minimum ~12 GiB)"; }
+  mkdir -p "$SW_HOME"; local free; free=$(df -BG --output=avail "$SW_HOME" | tail -1 | tr -dc 0-9)
+  local inst; inst=$([ -d "$SW_HOME/prefix/drive_c/Program Files/SOLIDWORKS Corp" ] && echo 1 || echo 0)
+  if [ "$inst" = 1 ] || [ "$free" -ge 60 ]; then ok "disk: ${free} GiB free in $SW_HOME"; else fail "disk: ${free} GiB free in $SW_HOME (60 GiB needed; set SW_HOME to another drive)"; fi
+  [ -n "$GPUS" ] && echo "$GPUS" | sed 's/^/       gpu: /'
+  if [ -z "$GL_RENDERER" ]; then warn "OpenGL renderer unknown (install glxinfo: mesa-utils / glx-utils)"
+  elif echo "$GL_RENDERER" | grep -qiE 'llvmpipe|softpipe|software'; then fail "OpenGL is software-rendered ($GL_RENDERER): install your GPU driver"
+  else ok "OpenGL: $GL_RENDERER ($GL_VERSION)"; fi
+  [ "$GPU_COUNT" -gt 1 ] && warn "multiple GPUs: choose one with 'swlinux settings SW_GPU=discrete|integrated|nvidia'"
+  echo "$GPU_VENDORS" | grep -q nvidia && warn "NVIDIA GPUs are untested in this project"
+  echo "$GPU_VENDORS" | grep -q intel && warn "Intel GPUs are untested in this project (reported working by solidworks-wine)"
+  ok "session: ${XDG_SESSION_TYPE:-unknown} (Wine uses X11/XWayland)"
+  [ "${XDG_SESSION_TYPE:-}" = wayland ] && { [ -n "${DISPLAY:-}" ] && ok "XWayland available (DISPLAY=$DISPLAY)" || fail "Wayland session without XWayland"; }
+  for t in bwrap 7z cabextract python3 curl unzip; do command -v "$t" >/dev/null && ok "tool: $t" || fail "missing tool: $t (swlinux deps)"; done
+  if command -v bwrap >/dev/null; then bwrap --dev-bind / / true 2>/dev/null && ok "bubblewrap works" || fail "bubblewrap cannot create namespaces (unprivileged user namespaces disabled?)"; fi
+  # (fc-list | grep -q would trip pipefail via SIGPIPE)
+  [[ "$(fc-match -f '%{family}' 'Noto Sans' 2>/dev/null)" == *Noto* ]] && ok "font: Noto Sans" || warn "Noto Sans font missing (UI text substitutions)"
+  if [ -x "$SW_HOME/runtime-current/bin/wine" ]; then ok "runtime: $(readlink "$SW_HOME/runtime-current" | xargs basename)"
+  elif command -v wine >/dev/null; then warn "no pinned runtime; system $(wine --version) would be used (swlinux runtime install)"
+  else warn "no Wine runtime yet (swlinux runtime install)"; fi
+  echo "check: $FAILS failure(s), $WARNS warning(s)"; [ $FAILS = 0 ]
+}
+
+cmd_deps() {
+  local print=0; [ "${1:-}" = --print ] && print=1
+  detect_distro; local pk; pk="$(deps_for "$PKG")"
+  [ -n "$pk" ] || die "unsupported package manager for $DISTRO_NAME; install manually: bubblewrap 7zip cabextract python3 curl unzip glxinfo + X11/GL/Vulkan/freetype/gnutls libraries"
+  case "$PKG" in
+    pacman) set -- sudo pacman -S --needed $pk ;;
+    apt) set -- sudo apt-get install -y $pk ;;
+    dnf) set -- sudo dnf install -y $pk ;;
+    zypper) set -- sudo zypper install -y $pk ;;
+    rpm-ostree) set -- rpm-ostree install --idempotent $pk ;;
+  esac
+  echo "Needs administrator rights (packages: $pk):"; echo "  $*"
+  [ $print = 1 ] && return 0
+  [ "${SW_DEPS_YES:-0}" = 1 ] && exec "$@"
+  read -rp "Run it now? [y/N] " a; [[ "$a" =~ ^[Yy] ]] && exec "$@"
+  [ "$PKG" = rpm-ostree ] && echo "Reboot afterwards to apply the layered packages."
+}
+
+cmd_runtime() {
+  local sub="${1:-list}"; shift || true; mkdir -p "$SW_HOME/runtimes"
+  case "$sub" in
+    list) for d in "$SW_HOME"/runtimes/*/; do [ -x "$d/bin/wine" ] || continue
+            printf '%s %s\n' "$([ "$(readlink -f "$SW_HOME/runtime-current" 2>/dev/null)" = "$(readlink -f "$d")" ] && echo '*' || echo ' ')" "$(basename "$d")"; done ;;
+    install)   # swlinux runtime install [tarball]   (default: bundled tarball, else build from source)
+      local tb="${1:-$APP/runtime/$RT_NAME-x86_64.tar.xz}"
+      if [ -f "$tb" ]; then tar -C "$SW_HOME/runtimes" -xJf "$tb" || die "extract failed"; local n; n="$(tar -tJf "$tb" | head -1 | cut -d/ -f1)"
+      else echo "no runtime tarball at $tb — building $RT_NAME from source (20-40 min)"; "$APP/scripts/build-runtime.sh" || die "runtime build failed"; local n="$RT_NAME"; fi
+      "$0" runtime use "$n" ;;
+    use)
+      local n="${1:?runtime name}"; [ -x "$SW_HOME/runtimes/$n/bin/wine" ] || die "no runtime $n"
+      [ -n "$(swpid)" ] && die "close SOLIDWORKS first"
+      local old; old="$(readlink "$SW_HOME/runtime-current" 2>/dev/null || true)"
+      "$W" wineserver -k 2>/dev/null || true
+      ln -sfn "runtimes/$n" "$SW_HOME/runtime-current"
+      [ -d "$SW_HOME/prefix" ] && { "$W" wineboot -u >/dev/null 2>&1; "$W" wineserver -w 2>/dev/null || true; }
+      echo "runtime: $n $( [ -n "$old" ] && echo "(was $(basename "$old"); 'swlinux runtime use $(basename "$old")' to go back)")" ;;
+    system) [ -n "$(swpid)" ] && die "close SOLIDWORKS first"; rm -f "$SW_HOME/runtime-current"; echo "using system Wine (legacy mode)";;
+    *) die "runtime list|install [tarball]|use <name>|system" ;;
+  esac
+}
+
+stage() {  # stage <name> <percent> <command...>  — idempotent: skipped when recorded as done
+  local n="$1" pct="$2"; shift 2
+  if done_ "$n" && [ "${SW_FORCE:-0}" != 1 ]; then echo "== $n: already done"; progress "$pct" "$n (done)"; return 0; fi
+  progress "$pct" "$n"; echo "== $n"
+  if "$@"; then mark "$n"; else echo "stage $n failed — fix the cause and run 'swlinux install' again to resume" >&2; return 1; fi
+}
+cmd_install() {
+  local setup="" dl=""
+  while [ $# -gt 0 ]; do case "$1" in
+    --setup) setup="$2"; shift 2;; --download-dir) dl="$2"; shift 2;; --yes) export SW_DEPS_YES=1; shift;;
+    *) die "install [--setup SolidWorksSetup.exe] [--download-dir DIR]";; esac; done
+  setup="${setup:-$(ls "$HOME"/Downloads/SolidWorksSetup*.exe 2>/dev/null | head -1)}"
+  export SW_SETUP="$setup"; export SW_DL="${dl:-$HOME/Downloads/SOLIDWORKS Downloads/SOLIDWORKS 2026 SP05.2}"
+  cmd_check || die "system check failed (fix the [FAIL] items, then rerun)"
+  stage runtime 5  bash -c '[ -x "$SW_HOME/runtime-current/bin/wine" ] || "$0" runtime install' "$0" || return 1
+  stage prefix 15  "$APP/scripts/setup-prefix.sh" || return 1
+  [ -f "$setup" ] || die "SOLIDWORKS installer not found; pass --setup /path/to/SolidWorksSetup.exe (from the SOLIDWORKS customer portal)"
+  stage stage-media 20 "$APP/scripts/stage-installer.sh" "$setup" || return 1
+  stage legacy-overlays 22 bash -c '[ -x "$SW_HOME/runtime-current/bin/wine" ] || "$1/scripts/build-wine-patches.sh"' _ "$APP" || return 1
+  if ! done_ sldim; then
+    progress 30 "SOLIDWORKS Installation Manager (manual)"
+    echo ">>> The SOLIDWORKS Installation Manager opens. Choose 'Install on this computer', enter your serial,"
+    echo ">>> pick products, 'Download and Install'. A crash after download or 'Unzip failed' at the end is expected."
+    "$APP/scripts/run-sldim.sh"
+    read -rp "Press Enter when the Installation Manager has finished, crashed or shows 'Unzip failed'... "
+    local inst; inst="$("$W" wine reg query 'HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall' /s /v DisplayName 2>/dev/null)"
+    if [ -f "$SW_DL/sldim/sldIM.exe" ] && [[ "$inst" != *"Visual Studio Tools for Applications"* ]]; then
+      echo ">>> Prerequisites missing: run the downloaded Installation Manager once more (same choices)."
+      "$APP/scripts/run-sldim.sh" "C:\\users\\$USER\\Downloads\\SOLIDWORKS Downloads\\SOLIDWORKS 2026 SP05.2\\sldim\\sldIM.exe"
+      read -rp "Press Enter when it has finished ('Unzip failed' is expected)... "
+    fi
+    "$W" wineserver -k 2>/dev/null; mark sldim
+  fi
+  stage solidworks 60 "$APP/scripts/install-sw-msi.sh" "$SW_DL" || return 1
+  stage addins 70 "$APP/scripts/register-addins.sh" || return 1
+  stage extras 85 cmd_install_extras || return 1
+  stage launcher 95 "$APP/scripts/install-launcher.sh" || return 1
+  progress 100 "installed"
+  echo; echo "Installed. Start SOLIDWORKS from the app menu (first start: activate online). Verify: swlinux verify"
+}
+cmd_install_extras() {
+  local d="$SW_DL" m
+  [ -f "$d/cam/SOLIDWORKS CAM.msi" ] && "$APP/scripts/install-extra-msi.sh" "$d/cam/SOLIDWORKS CAM.msi"
+  m="$(find "$d/eDrawings" -maxdepth 2 -iname '*.msi' ! -iname '*-wine.msi' 2>/dev/null | head -1)"; [ -n "$m" ] && "$APP/scripts/install-extra-msi.sh" "$m"
+  [ -f "$d/Flow Simulation/SOLIDWORKS Flow Simulation.msi" ] && SW_INSTALLDIR='C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS Flow Simulation' "$APP/scripts/install-extra-msi.sh" "$d/Flow Simulation/SOLIDWORKS Flow Simulation.msi"
+  [ -f "$d/plastics/SOLIDWORKS Plastics.msi" ] && "$APP/scripts/install-extra-msi.sh" "$d/plastics/SOLIDWORKS Plastics.msi"
+  [ -f "$d/visualize/SOLIDWORKS Visualize.msi" ] && "$APP/scripts/install-extra-msi.sh" "$d/visualize/SOLIDWORKS Visualize.msi"
+  "$APP/scripts/wpf-fixes.sh" --no-hw-accel
+  "$APP/scripts/register-addins.sh" >/dev/null
+  true
+}
+
+cmd_verify() {
+  local P="$SW_HOME/prefix" q
+  echo "swlinux $VERSION — verify"
+  [ -d "$P/drive_c" ] && ok "prefix $P" || { fail "no prefix (swlinux install)"; echo "verify: $FAILS failure(s)"; return 1; }
+  "$W" wine --version >/dev/null 2>&1 && ok "Wine runs: $("$W" wine --version 2>/dev/null)" || fail "Wine does not start"
+  [ -L "$SW_HOME/runtime-current" ] && ok "pinned runtime $(basename "$(readlink "$SW_HOME/runtime-current")")" || warn "legacy mode (system Wine + overlays)"
+  local exe; exe="$(find "$P/drive_c/Program Files/SOLIDWORKS Corp/SOLIDWORKS" -maxdepth 1 -iname sldworks.exe 2>/dev/null | head -1)"
+  [ -n "$exe" ] && ok "SLDWORKS.exe installed" || fail "SLDWORKS.exe missing (swlinux repair)"
+  q="$("$W" wine reg query 'HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall' /s /v DisplayName 2>/dev/null | tr -d '\r')"
+  for p in "SOLIDWORKS 2026" "Visual Studio Tools for Applications" "Visual C++ 2022"; do echo "$q" | grep -q "$p" && ok "registered: $p" || fail "not registered: $p"; done
+  for p in "SOLIDWORKS CAM" "eDrawings" "Flow Simulation" "Plastics" "Visualize"; do echo "$q" | grep -q "$p" && ok "add-on: $p" || echo "       add-on not installed: $p"; done
+  "$W" wine reg query 'HKLM\Software\SolidWorks\Licenses\Serial Numbers' 2>/dev/null | grep -q REG_SZ && ok "serial number stored (value not shown)" || fail "no serial number stored"
+  "$W" wine reg query 'HKLM\Software\SolidWorks\AddIns\{C8F79410-CD71-4061-A2E4-B6BF17CCB27F}' >/dev/null 2>&1 && ok "Simulation add-in registered" || warn "Simulation add-in entry missing (swlinux repair)"
+  [ -f "$HOME/.local/share/applications/solidworks-2026.desktop" ] && ok "desktop launcher" || warn "no desktop launcher (swlinux repair)"
+  [ "$(xdg-mime query default application/x-solidworks-part 2>/dev/null)" = solidworks-2026.desktop ] && ok "file associations" || warn "file associations missing"
+  [ -f "$P/drive_c/windows/Microsoft.NET/assembly/GAC_MSIL/PresentationFramework.Aero2/v4.0_4.0.0.0__31bf3856ad364e35/PresentationFramework.Aero2.dll" ] && ok "WPF Aero2 theme (eDrawings)" || warn "WPF Aero2 missing (swlinux repair)"
+  echo "verify: $FAILS failure(s), $WARNS warning(s)"; [ $FAILS = 0 ]
+}
+
+cmd_repair() {
+  [ -n "$(swpid)" ] && die "close SOLIDWORKS first"
+  echo "Repair: re-applying configuration (a backup is taken first)"
+  "$APP/scripts/backup.sh" create pre-repair >/dev/null && ok "backup taken"
+  "$W" wineserver -k 2>/dev/null
+  [ -x "$SW_HOME/runtime-current/bin/wine" ] && { "$W" wineboot -u >/dev/null 2>&1; ok "prefix updated for runtime"; }
+  "$APP/scripts/setup-prefix.sh" >/dev/null 2>&1 && ok "prefix configuration" || fail "prefix configuration"
+  [ -x "$SW_HOME/runtime-current/bin/wine" ] || { "$APP/scripts/build-wine-patches.sh" >/dev/null 2>&1 && ok "legacy overlays" || fail "legacy overlays"; }
+  "$APP/scripts/register-addins.sh" >/dev/null 2>&1 && ok "add-in registration"
+  "$APP/scripts/wpf-fixes.sh" --no-hw-accel >/dev/null 2>&1 && ok "WPF fixes"
+  apply_settings && ok "settings applied"
+  "$APP/scripts/install-launcher.sh" >/dev/null 2>&1 && ok "launcher and file associations"
+  "$W" wineserver -k 2>/dev/null
+  cmd_verify
+}
+
+apply_settings() {  # push settings that live in the Wine registry
+  [ -f "$SETTINGS" ] && . "$SETTINGS"
+  local egl=N; [ "${SW_GL:-glx}" = egl ] && egl=Y
+  "$W" wine reg add 'HKCU\Software\Wine\X11 Driver' /v UseEGL /t REG_SZ /d $egl /f >/dev/null 2>&1
+  local dpi="${SW_DPI:-auto}"
+  if [ "$dpi" = auto ]; then
+    local xd; xd="$(xrdb -query 2>/dev/null | awk '/Xft.dpi/{print int($2)}')"; dpi="${xd:-96}"
+  fi
+  "$W" wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d "$dpi" /f >/dev/null 2>&1
+  "$W" wine reg add 'HKCU\Software\Wine\Fonts' /v LogPixels /t REG_DWORD /d "$dpi" /f >/dev/null 2>&1
+  "$W" wineserver -k 2>/dev/null; true
+}
+cmd_settings() {
+  mkdir -p "$CFG_DIR"; touch "$SETTINGS"
+  if [ $# = 0 ]; then
+    echo "settings ($SETTINGS):"
+    for k in SW_GPU SW_GL SW_NTSYNC SW_DPI SW_HOME; do printf '  %-10s = %s\n' "$k" "$(grep -E "^$k=" "$SETTINGS" | tail -1 | cut -d= -f2- || true)"; done
+    echo "  SW_GPU=auto|integrated|discrete|nvidia  SW_GL=glx|egl  SW_NTSYNC=0|1  SW_DPI=auto|96|120|144|192"; return
+  fi
+  [ -n "$(swpid)" ] && die "close SOLIDWORKS first"
+  for kv in "$@"; do
+    case "$kv" in SW_GPU=*|SW_GL=*|SW_NTSYNC=*|SW_DPI=*|SW_HOME=*) ;; *) die "unknown setting $kv";; esac
+    local k="${kv%%=*}"; sed -i "/^$k=/d" "$SETTINGS"; echo "$kv" >> "$SETTINGS"; echo "set $kv"
+  done
+  apply_settings
+}
+
+cmd_launch() { exec "$SW_HOME/bin/solidworks" "$@"; }
+
+cmd_diagnose() {
+  local out="$SW_HOME/diagnostics-$(date +%Y%m%d-%H%M%S)"; mkdir -p "$out"
+  { cmd_check; } > "$out/check.txt" 2>&1; { cmd_verify; } > "$out/verify.txt" 2>&1
+  "$APP/scripts/audit.sh" > "$out/audit.md" 2>/dev/null
+  cp "$SETTINGS" "$out/" 2>/dev/null
+  ls -t "$SW_HOME"/logs/*.log 2>/dev/null | head -5 | while read -r f; do tail -c 2000000 "$f" > "$out/$(basename "$f")"; done
+  find "$SW_HOME/prefix/drive_c/users" -path '*SolidWorks/CXPA/*.zip' -newermt '-2 days' -exec cp {} "$out/" \; 2>/dev/null
+  python3 -I "$APP/scripts/redact-log.py" "$out"/*.txt "$out"/*.md "$out"/*.log >/dev/null 2>&1
+  tar -C "$(dirname "$out")" -czf "$out.tar.gz" "$(basename "$out")" && rm -rf "$out"
+  echo "diagnostics: $out.tar.gz (serials, cookies, e-mails redacted from text files; review before sharing)"
+}
+
+cmd_uninstall() {
+  local purge=0; [ "${1:-}" = --purge ] && purge=1
+  [ -n "$(swpid)" ] && die "close SOLIDWORKS first"
+  echo "Before removing the Wine prefix, deactivate your license in SOLIDWORKS: Help > Licenses > Deactivate."
+  [ $purge = 1 ] && { read -rp "Type DELETE to remove the prefix and all runtimes (backups are kept): " a; [ "$a" = DELETE ] || die "aborted"; }
+  "$W" wineserver -k 2>/dev/null
+  rm -f "$HOME/.local/share/applications/solidworks-2026.desktop" "$HOME/Desktop/solidworks-2026.desktop" \
+        "$HOME/.local/share/mime/packages/solidworks-wine.xml" "$HOME/.local/bin/swlinux"
+  update-mime-database "$HOME/.local/share/mime" >/dev/null 2>&1; update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1
+  echo "removed launcher, file associations and the swlinux command"
+  if [ $purge = 1 ]; then rm -rf "$SW_HOME/prefix" "$SW_HOME/runtimes" "$SW_HOME/runtime-current" "$SW_HOME/bin" "$SW_HOME/app" "$STATEFILE"
+    echo "removed prefix and runtimes; backups remain in $SW_HOME/backups (delete manually if not needed)"
+  else echo "prefix kept in $SW_HOME (swlinux uninstall --purge to delete it)"; fi
+}
+
+cmd_selfinstall() {  # install this copy of swlinux into $SW_HOME/app and ~/.local/bin
+  local dst="$SW_HOME/app/$VERSION"; mkdir -p "$dst" "$HOME/.local/bin"
+  [ "$APP" != "$dst" ] && { rm -rf "$dst"; mkdir -p "$dst"; cp -a "$APP"/. "$dst"/; rm -rf "$dst/.git"; }
+  ln -sfn "$dst" "$SW_HOME/app/current"; ln -sfn "$SW_HOME/app/current/swlinux" "$HOME/.local/bin/swlinux"
+  install -m 755 "$dst/scripts/sw-env.sh" "$SW_HOME/bin/sw-env.sh" 2>/dev/null || { mkdir -p "$SW_HOME/bin"; install -m 755 "$dst/scripts/sw-env.sh" "$SW_HOME/bin/sw-env.sh"; }
+  echo "installed swlinux $VERSION -> ~/.local/bin/swlinux"
+}
+
+usage() { cat <<EOF
+swlinux $VERSION — SOLIDWORKS on Linux
+  check                     system compatibility check (distro, GPU/OpenGL, RAM, disk, tools)
+  deps [--print]            install required distro packages (asks for sudo)
+  install [--setup FILE] [--download-dir DIR]
+                            full installation; resumable (completed stages are skipped)
+  verify                    check the installation
+  repair                    re-apply configuration, launcher, add-ins (backup first)
+  runtime list|install [tarball]|use NAME|system
+                            manage the pinned Wine runtime (switching keeps the installed application)
+  settings [KEY=VALUE ...]  SW_GPU, SW_GL, SW_NTSYNC, SW_DPI
+  backup create [label] | backup list | backup restore NAME | backup delete NAME
+  launch [FILES]            start SOLIDWORKS
+  test                      automated SOLIDWORKS API tests (SOLIDWORKS must be activated)
+  bench [label]             performance benchmark
+  diagnose                  collect a redacted diagnostics archive
+  uninstall [--purge]       remove launcher (and with --purge the prefix and runtimes)
+  self-install              install this swlinux copy to ~/.local/bin
+EOF
+}
+
+case "${1:-help}" in
+  check) shift; cmd_check "$@";;   deps) shift; cmd_deps "$@";;   install) shift; cmd_install "$@";;
+  verify) cmd_verify;;  repair) cmd_repair;;  runtime) shift; cmd_runtime "$@";;  settings) shift; cmd_settings "$@";;
+  backup) shift; exec "$APP/scripts/backup.sh" "$@";;  launch) shift; cmd_launch "$@";;
+  test) exec "$APP/tests/swtest/run.sh";;  bench) shift; exec "$APP/tests/bench/run.sh" "$@";;
+  diagnose) cmd_diagnose;;  uninstall) shift; cmd_uninstall "$@";;  self-install) cmd_selfinstall;;
+  help|-h|--help) usage;;  version|--version) echo "$VERSION";;
+  *) usage; exit 2;;
+esac
