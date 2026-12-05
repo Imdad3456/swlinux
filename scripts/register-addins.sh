@@ -7,9 +7,12 @@ set -euo pipefail
 W="$(cd "$(dirname "$0")" && pwd)/sw-env.sh"
 SWD='C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS'
 
-add() {  # progid title
+add() {  # progid-or-{clsid} title
   local clsid
-  clsid="$("$W" wine reg query "HKCR\\$1\\CLSID" /ve 2>/dev/null | grep -oE '\{[0-9A-Fa-f-]+\}' || true)"
+  case "$1" in
+    \{*) clsid="$1"; "$W" wine reg query "HKCR\\CLSID\\$clsid\\InprocServer32" /ve >/dev/null 2>&1 || clsid="";;
+    *) clsid="$("$W" wine reg query "HKCR\\$1\\CLSID" /ve 2>/dev/null | grep -oE '\{[0-9A-Fa-f-]+\}' || true)";;
+  esac
   if [ -z "$clsid" ]; then echo "  $2: ProgID $1 not registered (feature not installed?)"; return; fi
   local k="HKLM\\Software\\SolidWorks\\AddIns\\$clsid"
   "$W" wine reg add "$k" /ve /t REG_DWORD /d 0 /f >/dev/null
@@ -22,3 +25,10 @@ add() {  # progid title
 WINEPATH="$SWD;$SWD\\Simulation" "$W" wine regsvr32 /s /i "$SWD\\Simulation\\cwreg.dll" 2>/dev/null || true
 echo "add-in entries:"
 add SldWorks.Simulation "SOLIDWORKS Simulation"
+add '{AAA617DC-B47F-4C15-94D4-268597EF8534}' "SOLIDWORKS Motion"            # cmotionsw.dll
+add '{F80FA0F1-B13D-11d4-944A-000629992CFE}' "SOLIDWORKS Utilities"         # SwLoaderSw.dll
+add '{EDC6832A-71BF-41F3-B1C9-38742EC78988}' "TolAnalyst"                   # SwAddinTolAnalyst.dll
+add '{C306A4E5-6CAB-4401-A6D1-76C48BA8987C}' "SOLIDWORKS Costing"          # sldCostingAddinu.dll
+add '{F7637CA4-2DAC-4129-84AF-F9AF2BFB0BF6}' "SOLIDWORKS Analysis Tools"   # sldanalysistoolsu.dll
+# Not registrable under Wine yet (their DllRegisterServer fails, exit 4): Toolbox Library (Toolbox\SwBrowser.dll),
+# FeatureWorks (fworks\fworks.dll). Routing has no add-in DLL in this feature selection.

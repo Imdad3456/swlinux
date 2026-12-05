@@ -158,3 +158,22 @@ Rules: never write serials, e-mails or tokens here or in committed logs. Each en
   mismatch in the image-export path; on-screen view is fine (user confirmed). Reported as INFO.
 - Not covered by API tests: mouse/GUI interaction, license persistence across restart, other add-ins
   (Motion, Toolbox, Routing, FeatureWorks, ScanTo3D, TolAnalyst may have the same missing AddIns entries).
+
+## 2026-12-04 — Session 1i: restart, license persistence, add-ins
+
+- Graceful restart via API (`ExitApp`), relaunch from launcher: no activation wizard; **all licensed operations work
+  after restart** (full suite passed). FlexNet trusted storage (tsf.data) changes on every run — normal.
+- Add-in list entries missing for most add-ins. Replayed the MSI's own registration tables (`SWRegSvr` 51 DLLs,
+  `SWRegAsm` 19 assemblies) with WINEPATH = SOLIDWORKS dirs: 48/51 regsvr32 OK (HOOPS Publish DLLs fail), 19/19
+  regasm OK — but none of these write `HKLM\Software\SolidWorks\AddIns` entries.
+- Identified add-in COM classes in the registry and registered them (`scripts/register-addins.sh`): Simulation,
+  Motion ({AAA617DC}, cmotionsw.dll), Utilities ({F80FA0F1}, sldutils\SwLoaderSw.dll), TolAnalyst, Costing.
+  **All load (status 0).**
+- Open: Toolbox Library (`Toolbox\SwBrowser.dll`) and FeatureWorks (`fworks\fworks.dll`) — DllRegisterServer fails
+  (regsvr32 exit 4). Routing: no add-in DLL found in this install. ScanTo3D: swngre.dll registers, add-in class unknown.
+- API quirk: LoadAddIn toggles (-1 + unload) on an already-loaded add-in; an auto-started add-in may ignore
+  UnloadAddIn → test retries once.
+- **Suite: 16/16 PASS** (logs/swtest-*), SOLIDWORKS alive afterwards.
+- **Intermittent, not reproduced**: (1) one SOLIDWORKS crash at the end of a suite run (CXPA report shows only
+  handled `auModelDoc_c::iFireEventV` event exceptions, no minidump); (2) one 0x800703E6 COM failure opening
+  assy.SLDASM as first doc of a session (opens fine in 4 later attempts, warn=32).

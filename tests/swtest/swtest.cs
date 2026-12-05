@@ -203,18 +203,28 @@ static class T
             return (nviews - 1) + " views, " + (ann == null ? 0 : ann.Length) + " annotations";
         });
 
-        Check("add-in: SOLIDWORKS Simulation", () => {
-            // LoadAddIn on an already-loaded add-in returns -1 and unloads it, so check first.
-            string dll = @"C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\Simulation\cosworks.dll";
-            bool was = sw.GetAddInObject("SldWorks.Simulation") != null;
-            if (was) sw.UnloadAddIn(dll);
-            int st = sw.LoadAddIn(dll);
-            bool now = sw.GetAddInObject("SldWorks.Simulation") != null;
-            if (!was && now) sw.UnloadAddIn(dll);   // leave it as the user had it
-            Assert(st == 0 && now, "LoadAddIn status " + st + ", object " + (now ? "present" : "missing")
-                   + " (is HKLM\\Software\\SolidWorks\\AddIns\\{C8F79410-...} registered? scripts/register-addins.sh)");
-            return "loads (status 0), add-in object live; restored to " + (was ? "loaded" : "unloaded");
-        });
+        // Add-ins registered by scripts/register-addins.sh. LoadAddIn on an already-loaded add-in returns -1 and
+        // unloads it, and an auto-started add-in may not expose its object yet: unload first, then load.
+        string swd = @"C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\";
+        var addins = new[] {
+            new[] { "SOLIDWORKS Simulation", swd + @"Simulation\cosworks.dll", "SldWorks.Simulation" },
+            new[] { "SOLIDWORKS Motion", swd + "cmotionsw.dll", "" },
+            new[] { "SOLIDWORKS Utilities", swd + @"sldutils\SwLoaderSw.dll", "" },
+            new[] { "TolAnalyst", swd + "SwAddinTolAnalyst.dll", "" },
+            new[] { "SOLIDWORKS Costing", swd + "sldCostingAddinu.dll", "" },
+        };
+        foreach (var ai in addins) {
+            var a = ai;
+            Check("add-in: " + a[0], () => {
+                sw.UnloadAddIn(a[1]);
+                int st = sw.LoadAddIn(a[1]);
+                if (st == -1) st = sw.LoadAddIn(a[1]);   // toggle quirk: an auto-started add-in may ignore UnloadAddIn
+                bool obj = a[2] == "" || sw.GetAddInObject(a[2]) != null;
+                Assert(st == 0 && obj, "LoadAddIn status " + st + " (" + (swLoadAddinError_e)st + ")" + (obj ? "" : ", add-in object missing")
+                       + " (registered by scripts/register-addins.sh?)");
+                return "loads (status 0)";
+            });
+        }
 
         foreach (var f in new[] { drw, asm, cyl, prt }) { var o = (ModelDoc2)sw.GetOpenDocumentByName(f); if (o != null) sw.CloseDoc(o.GetTitle()); }
         Finish();
