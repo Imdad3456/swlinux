@@ -15,7 +15,12 @@ step "Environment"
 "$W" bash -c 'echo "WINEPREFIX=$WINEPREFIX"; wine --version; ls -l /dev/ntsync 2>&1 || true'
 
 step "wineboot -i"
-"$W" wineboot -i
+# No Wine-Mono (winetricks installs real .NET 4.8 and removes Mono anyway). Skip Gecko only if the runtime has no
+# Gecko package — otherwise Wine would show an install dialog and wait for a click.
+WB_OVR="mscoree="
+"$W" bash -c 'for d in "$(dirname "$(command -v wine)")/../share/wine/gecko" /usr/share/wine/gecko; do ls "$d"/*.msi >/dev/null 2>&1 && exit 0; done; exit 1' \
+  || WB_OVR="$WB_OVR;mshtml="
+WINEDLLOVERRIDES="$WB_OVR" "$W" wineboot -i
 "$W" wineserver -w
 
 step "Windows 11"

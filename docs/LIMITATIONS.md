@@ -1,0 +1,46 @@
+# Known limitations and unresolved issues
+
+Ordered by impact on everyday use. Each entry says what is known, what is not, and the workaround.
+
+## Open bugs
+
+1. **Intermittent freeze of the main window** (seen twice, only with many add-ins loaded and many document
+   open/close cycles driven by the API). Main thread spins in `sldanimateu.dll` (MotionManager) walking an MFC list
+   during `WM_MDIACTIVATE`; the list appears to contain a cycle. Not reproducible on demand.
+   *Workaround:* load only the add-ins you use at startup (CAM, Visualize, Costing, TolAnalyst are off by default).
+   If it freezes: `swlinux diagnose` (and `scripts/capture-freeze.sh` with ptrace allowed), then
+   `~/.local/share/solidworks-wine/bin/sw-env.sh wineserver -k` (unsaved work is lost).
+2. **First SOLIDWORKS session after a runtime switch** crashed once while loading many add-ins via the API; the next
+   session passed 21/21. Treat the first start after `swlinux runtime use` as a warm-up.
+3. **Image export** (File > Save As .png/.jpg/.tif): screen capture produces a dithered, 3× tiled image; print capture
+   produces an empty file. The on-screen view is correct. *Workaround:* screenshot the window (Spectacle, Print).
+4. **Enhanced graphics performance** (Tools > Options > Performance) must stay off — viewport turns black
+   (SOLIDWORKS issues GL calls without a current context under Wine; unsolved upstream).
+5. **First document open is slow** (~15 s for a tiny part, cold). Rebuilds and later opens are fast.
+   Cause not identified yet (not hostname DNS; .NET native-image generation is a candidate).
+6. **Weldment structural members via API** and **Simulation solve via API** are not verified (the automated tests
+   are marked experimental). Use them interactively and report results.
+
+## Not supported
+
+- **Design tables** — require Microsoft Excel inside the prefix (not provided/tested).
+- **SOLIDWORKS Electrical** — needs Microsoft SQL Server (Express) + Collaborative Server service; SQL Server does
+  not run under Wine. A native Linux SQL Server in a container is a possible future route.
+- **3DEXPERIENCE / Makers sign-in flows** — this project covers the serial (standalone/Student) edition only.
+- **Visualize Maya/Alias importers** — need Autodesk libraries (absent on any system without Autodesk products).
+- **RealView graphics** — not available on this GPU class through Wine (SOLIDWORKS certifies specific Windows
+  drivers); not attempted.
+
+## Portability limits
+
+- Runtime binaries need **glibc ≥ 2.38** (see COMPATIBILITY.md): Ubuntu 22.04, Mint 21 and Debian 12 are not
+  supported by the current build.
+- Only one machine (AMD, KDE Wayland, CachyOS) has been tested. NVIDIA, Intel, hybrid GPUs, X11 sessions, GNOME,
+  HiDPI scaling and multi-monitor setups are untested.
+- No Windows baseline exists for the performance numbers; they compare legacy vs. pinned runtime on Linux only.
+
+## Licensing notes
+
+- Activation is bound to the prefix's FlexNet trusted storage. **Deactivate** (Help > Licenses > Deactivate) before
+  deleting a prefix or moving to another computer. Backups restore the activation only on the same machine.
+- The project never stores serial numbers: the installer passes it to msiexec from the environment and scrubs logs.
