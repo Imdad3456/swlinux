@@ -18,7 +18,7 @@ if [ "${SW_TEST_VISIBLE:-0}" != 1 ]; then
   _hw="${HERE:-$PWD}/scripts/sw-env.sh"   # callers set HERE to the repository root
   _hp="$("$_hw" bash -c 'echo $WINEPREFIX')"
   for _p in $(pgrep -f 'wineserver' 2>/dev/null); do
-    if tr '\0' '\n' </proc/$_p/environ 2>/dev/null | grep -qx "WINEPREFIX=$_hp"; then
+    if { tr '\0' '\n' </proc/$_p/environ; } 2>/dev/null | grep -qx "WINEPREFIX=$_hp"; then
       if ! tr '\0' '\n' </proc/$_p/environ 2>/dev/null | grep -qx "DISPLAY=$SW_XVFB_DISPLAY"; then
         echo "headless: a Wine session for $_hp is running on another display (SOLIDWORKS open?) - not touching it" >&2
         return 1 2>/dev/null || exit 1

@@ -25,27 +25,7 @@ rc=${PIPESTATUS[0]}
 
 # Viewport image: fail if (almost) uniform, e.g. a black 3D view
 if [ -f "$OUT/block-iso.png" ]; then
-  python3 -I - "$OUT/block-iso.png" <<'EOF' | tee -a "$LOG"
-import sys, zlib, struct
-d = open(sys.argv[1], 'rb').read()
-assert d[:8] == b'\x89PNG\r\n\x1a\n'
-w, h, bd, ct = struct.unpack('>IIBB', d[16:26])
-idat = b''; i = 8
-while i < len(d):
-    n, t = struct.unpack('>I4s', d[i:i+8]);
-    if t == b'IDAT': idat += d[i+8:i+8+n]
-    i += 12 + n
-raw = zlib.decompress(idat); bpp = {2: 3, 6: 4, 0: 1, 4: 2}.get(ct, 3)
-stride = w * bpp + 1; vals = set(); dark = 0; tot = 0
-for y in range(0, h, max(1, h // 64)):
-    row = raw[y*stride+1:(y+1)*stride]
-    for x in range(0, w, max(1, w // 64)):
-        px = row[x*bpp:x*bpp+3] if bpp >= 3 else row[x*bpp:x*bpp+1]*3
-        vals.add(bytes(px)); tot += 1; dark += sum(px) < 30
-ok = len(vals) > 8 and dark / tot < 0.9
-print(('INFO' if ok else 'FAIL') + f' viewport export pixels  {w}x{h}, {len(vals)} distinct sampled colors, {100*dark//tot}% near-black'
-      + '  (known issue: Save As image is garbled/tiled under Wine; inspect C:\\swtests\\block-iso.png)')
-EOF
+  python3 -I "$HERE/tests/swtest/check-export.py" "$OUT/block-iso.png" | tee -a "$LOG"
 fi
 echo "log: $LOG"
 exit $rc
