@@ -112,6 +112,15 @@ cmd_deps() {
   [ "$PKG" = rpm-ostree ] && echo "Reboot afterwards to apply the layered packages."
 }
 
+prefix_update() {  # wineboot -u with Mono/Gecko installers skipped; time-limited, one retry (a first attempt can
+                   # deadlock against SOLIDWORKS' own services starting in the same session)
+  local i; for i in 1 2; do
+    "$W" wineserver -k 2>/dev/null; sleep 2
+    if WINEDLLOVERRIDES="mscoree,mshtml=" timeout 300 "$W" wineboot -u >/dev/null 2>&1; then "$W" wineserver -k 2>/dev/null; return 0; fi
+    echo "prefix update attempt $i timed out; retrying" >&2
+  done
+  "$W" wineserver -k 2>/dev/null; return 1
+}
 cmd_runtime() {
   local sub="${1:-list}"; shift || true; mkdir -p "$SW_HOME/runtimes"
   case "$sub" in
@@ -130,7 +139,7 @@ cmd_runtime() {
       ln -sfn "runtimes/$n" "$SW_HOME/runtime-current"
       # mscoree/mshtml disabled: skip Wine's Mono/Gecko installers (the prefix has .NET 4.8; Gecko is already there)
       [ -d "$SW_HOME/prefix" ] && { "$APP/scripts/clean-overlays.sh" >/dev/null 2>&1 || true
-        WINEDLLOVERRIDES="mscoree,mshtml=" "$W" wineboot -u >/dev/null 2>&1; "$W" wineserver -w 2>/dev/null || true; }
+        prefix_update; }
       echo "runtime: $n $( [ -n "$old" ] && echo "(was $(basename "$old"); 'swlinux runtime use $(basename "$old")' to go back)")" ;;
     system) [ -n "$(swpid)" ] && die "close SOLIDWORKS first"; rm -f "$SW_HOME/runtime-current"; echo "using system Wine (legacy mode)";;
     *) die "runtime list|install [tarball]|use <name>|system" ;;
@@ -213,7 +222,7 @@ cmd_repair() {
   echo "Repair: re-applying configuration (a backup is taken first)"
   "$APP/scripts/backup.sh" create pre-repair >/dev/null && ok "backup taken"
   "$W" wineserver -k 2>/dev/null
-  [ -x "$SW_HOME/runtime-current/bin/wine" ] && { WINEDLLOVERRIDES="mscoree,mshtml=" "$W" wineboot -u >/dev/null 2>&1; ok "prefix updated for runtime"; }
+  [ -x "$SW_HOME/runtime-current/bin/wine" ] && { prefix_update && ok "prefix updated for runtime" || fail "prefix update did not finish"; }
   "$APP/scripts/setup-prefix.sh" >/dev/null 2>&1 && ok "prefix configuration" || fail "prefix configuration"
   [ -x "$SW_HOME/runtime-current/bin/wine" ] || { "$APP/scripts/build-wine-patches.sh" >/dev/null 2>&1 && ok "legacy overlays" || fail "legacy overlays"; }
   "$APP/scripts/register-addins.sh" >/dev/null 2>&1 && ok "add-in registration"

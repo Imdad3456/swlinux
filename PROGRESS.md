@@ -271,3 +271,18 @@ Rules: never write serials, e-mails or tokens here or in committed logs. Each en
 - Electrical: not downloaded. Needs Microsoft SQL Server (bundled Express) + Collaborative Server service; no evidence
   SQL Server Express runs under Wine. Candidate: native mssql-server for Linux (container) + Electrical under Wine.
 - Pitfall again: `pkill -f <pattern>` kills the calling shell when the pattern is in its own argv. Use pgrep + /proc cmdline.
+
+## 2026-12-05 — Phases 1–3 (overnight, autonomous)
+
+- Phase 1: `scripts/audit.sh` → docs/AUDIT.md; reflink backups (`scripts/backup.sh`, 4 s, no extra space):
+  `20261205-014654-original-working` (state before this phase) and `…-pre-pinned-runtime`.
+- Baseline benchmark harness `tests/bench/` (API: cold/warm start, open, rebuild, fps, 100-part assembly, RSS).
+- Startup add-ins: CAM/Visualize/Costing/TolAnalyst off by default (CAM prompts blocked the UI and API at every start).
+- **Pinned runtime** `wine-11.23-sw1` (Wine 11.23 + staging + all 6 patches, `scripts/build-runtime.sh`, BUILDINFO).
+  Validated on a reflink clone (`prefix-rt`): core 21/21, features 7/7 (+3 skips); then **adopted on the main install**
+  (`swlinux runtime use`; overlays removed by `scripts/clean-overlays.sh`). No bind mounts / DLL swaps / per-app
+  overrides needed any more. Legacy mode remains (`swlinux runtime system` + backup restore).
+- Same-conditions benchmark: runtime = legacy on open/rebuild/fps/RSS; **cold start 29.6 → 23.3 s (−21 %)**.
+- Prefix update (`wineboot -u`) pitfalls: Mono/Gecko install dialog (now skipped via mscoree,mshtml=); one attempt
+  deadlocked against SOLIDWORKS services in the same session (now: 300 s limit + one retry).
+- `swlinux` CLI + `swlinux-gui` (zenity) + `tools/swopen` (single instance) + `tools/winlist` (headless dialog check).
