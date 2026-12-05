@@ -19,9 +19,11 @@ Ordered by impact on everyday use. Each entry says what is known, what is not, a
    produces an empty file. The on-screen view is correct. *Workaround:* screenshot the window (Spectacle, Print).
 4. **Enhanced graphics performance** (Tools > Options > Performance) must stay off — viewport turns black
    (SOLIDWORKS issues GL calls without a current context under Wine; unsolved upstream).
-5. **First document open is slow** (~15 s for a tiny part, cold). Rebuilds and later opens are fast.
-   Cause not identified yet (not hostname DNS; .NET native-image generation is a candidate).
-6. **Weldment structural members via API** and **Simulation solve via API** are not verified (the automated tests
+5. **First document open in a session** takes ~8–10 s (was ~15 s before patch 0006); later opens ~2 s. Remaining cost:
+   UI icon loading (GDI+/WIC, PNG decode), `ShouldAppsUseDarkMode` registry reads, add-in initialisation.
+6. **Clipboard Linux → SOLIDWORKS** is expected to work once the SOLIDWORKS window has focus (KWin policy) but is not
+   verified; Wine → Linux works.
+7. **Weldment structural members via API** and **Simulation solve via API** are not verified (the automated tests
    are marked experimental). Use them interactively and report results.
 
 ## Not supported
@@ -36,8 +38,7 @@ Ordered by impact on everyday use. Each entry says what is known, what is not, a
 
 ## Portability limits
 
-- Runtime binaries need **glibc ≥ 2.38** (see COMPATIBILITY.md): Ubuntu 22.04, Mint 21 and Debian 12 are not
-  supported by the current build.
+- Runtime binaries need **glibc ≥ 2.35**; distributions older than Ubuntu 22.04 / Debian 12 are not supported.
 - Only one machine (AMD, KDE Wayland, CachyOS) has been tested. NVIDIA, Intel, hybrid GPUs, X11 sessions, GNOME,
   HiDPI scaling and multi-monitor setups are untested.
 - No Windows baseline exists for the performance numbers; they compare legacy vs. pinned runtime on Linux only.

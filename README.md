@@ -25,7 +25,7 @@ Or start **SOLIDWORKS Linux Setup** from the application menu for the graphical 
 
 | Layer | What |
 |---|---|
-| Runtime | `wine-11.23-sw1`: Wine 11.23 + wine-staging + 6 patches below, built by `scripts/build-runtime.sh`, kept per version under `runtimes/`, switchable without reinstalling SOLIDWORKS |
+| Runtime | `wine-11.23-sw3`: Wine 11.23 + wine-staging + 7 patches below + glibc-2.35 compatibility shim, built by `scripts/build-runtime.sh`, kept per version under `runtimes/`, switchable without reinstalling SOLIDWORKS |
 | Wrapper | `scripts/sw-env.sh`: isolated prefix, settings, GPU selection, bubblewrap namespace hiding `/dev/ntsync` |
 | Prefix | Windows 11, .NET 4.8, VC++ native, fonts, WebView2 (Installation Manager UI), registry fixes (`scripts/setup-prefix.sh`) |
 | Install | Installation Manager for serial/products/prerequisites, then direct MSI install with Wine workarounds (`scripts/install-sw-msi.sh`, `install-extra-msi.sh`) |
@@ -38,7 +38,8 @@ Or start **SOLIDWORKS Linux Setup** from the application menu for the graphical 
 3. **msi** — version-field saturation + unsigned compare in FindRelatedProducts (CAM installer).
 4. **msado15** — `Open("")` uses the ConnectionString property (CAM database).
 5. **msdasql** — no `DSN=(null)` for DSN-less connections (CAM database).
-6. **win32u** (staging) — no `WM_CAPTURECHANGED` to the window keeping capture (PropertyManager OK button; bug 27403).
+6. **windowscodecs** — cache WIC component enumeration (first document open 13.7 s → ~8 s).
+7. **win32u** (staging) — no `WM_CAPTURECHANGED` to the window keeping capture (PropertyManager OK button; bug 27403).
 
 ## Commands
 
@@ -47,8 +48,8 @@ uninstall` — run `swlinux help`.
 
 ## Measured performance (reference machine)
 
-Pinned runtime vs. previous system-Wine setup: same document open/rebuild/viewport performance, **21 % faster cold
-start** (23 s vs 30 s). Details: [docs/BENCHMARK.md](docs/BENCHMARK.md).
+Pinned runtime vs. previous system-Wine setup: first document open **13.7 s → ~8 s**, first assembly **10 s → 6 s**,
+somewhat faster start (≈23–27 s vs 29–30 s), same rebuild/viewport performance. Details: [docs/BENCHMARK.md](docs/BENCHMARK.md).
 
 ## Repository
 

@@ -12,12 +12,13 @@ Only one machine has been tested so far (below). Everything else is a prediction
 | Desktop | KDE Plasma, Wayland session, Wine via XWayland |
 | CPU / RAM | AMD BC-250 (6c/12t), 14 GiB |
 | GPU | AMD BC-250 (RDNA2, gfx1013), Mesa 26.3.1 radeonsi, OpenGL 4.6 |
-| Runtime | pinned `wine-11.23-sw2` (Wine 11.23 + staging + 7 patches); legacy: Arch wine-staging 11.23 + overlays |
+| Runtime | pinned `wine-11.23-sw3` (Wine 11.23 + staging + 7 patches + glibc shim); legacy: Arch wine-staging 11.23 + overlays |
 | SOLIDWORKS | 2026 SP5.2 Student Edition (serial, online activation) |
 
 ## Distributions
 
-The pinned runtime needs **glibc ≥ 2.38** (built on glibc 2.44 with GCC's C23 default). Host libraries it loads:
+The pinned runtime (sw3) needs **glibc ≥ 2.35** (built on glibc 2.44; `tools/glibc-compat/isoc23.c` replaces the
+`__isoc23_*` symbols that glibc 2.38+ headers introduce, so older distributions can run it). Host libraries it loads:
 X11 (libX11, Xext, Xrandr, Xcomposite, Xcursor, Xi), FreeType, Fontconfig, GnuTLS, libGL/libEGL, Vulkan loader.
 
 | Distribution | glibc | Package manager mapping in `swlinux deps` | Status |
@@ -31,8 +32,8 @@ X11 (libX11, Xext, Xrandr, Xcomposite, Xcursor, Xi), FreeType, Fontconfig, GnuTL
 | Ubuntu 24.04 / 24.10 / 25.04 | 2.39–2.41 | apt | Expected |
 | Linux Mint 22.x | 2.39 | apt | Expected |
 | Debian 13 (trixie) | 2.41 | apt | Expected |
-| Ubuntu 22.04 / Mint 21 | 2.35 | apt | **No** with the current runtime build (needs glibc 2.38) — rebuild with `-std=gnu17` or on an older base is planned |
-| Debian 12 | 2.36 | apt | **No** (same reason) |
+| Ubuntu 22.04 / Mint 21 | 2.35 | apt | Expected (glibc requirement met since runtime sw3; untested) |
+| Debian 12 | 2.36 | apt | Expected (untested) |
 
 No container/VM distribution tests were possible here (no container runtime installed; a VM would also not prove GPU behaviour).
 
@@ -61,6 +62,8 @@ No container/VM distribution tests were possible here (no container runtime inst
 | Area | Status | How verified |
 |---|---|---|
 | Install via Installation Manager + direct MSI | **Tested** | full install, 205 features |
+| Installer tooling (self-install, runtime from tarball, prefix, media staging, backup/restore, settings, diagnose, purge) | **Tested** | `tests/install/run.sh`, isolated HOME, 18/18 |
+| Runtime switch without reinstalling SOLIDWORKS | **Tested** | legacy → sw1 → sw2 → sw3 on the main install, suites green after each |
 | Online activation (Student serial) | **Tested** | user activated; licensed ops work after restart |
 | Sketch, extrude, fillet, rebuild | **Tested** | API suite (volume exact) + user GUI |
 | PropertyManager OK / green check | **Tested** | user (after win32u capture patch) |
