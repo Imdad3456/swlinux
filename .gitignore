@@ -1,0 +1,6 @@
+logs/
+prefix/
+*.log
+*.err
+secrets*
+.env
