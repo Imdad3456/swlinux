@@ -37,7 +37,8 @@ exec > >(tee -a "$LOG") 2>&1
 step() { printf '\n[%s] === %s ===\n' "$(date +%T)" "$*"; }
 
 [ -f "$DATA/solidworks.msi" ] || { echo "no solidworks.msi in $DATA" >&2; exit 1; }
-x86_64-w64-mingw32-gcc -municode -O1 -o "$TOOLS/msisql.exe" "$HERE/tools/msisql.c" -lmsi
+if [ -f "$HERE/tools/bin/msisql.exe" ]; then cp "$HERE/tools/bin/msisql.exe" "$TOOLS/msisql.exe"   # prebuilt (release)
+else x86_64-w64-mingw32-gcc -municode -O1 -o "$TOOLS/msisql.exe" "$HERE/tools/msisql.c" -lmsi; fi
 SQL() { "$W" wine 'C:\swtools\msisql.exe' 'C:\swtools\sw.msi' "$@"; }
 
 step "Patched copy of the MSI (cabinets are resolved from the original folder via SourceDir)"

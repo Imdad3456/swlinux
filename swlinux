@@ -118,7 +118,7 @@ cmd_runtime() {
     list) for d in "$SW_HOME"/runtimes/*/; do [ -x "$d/bin/wine" ] || continue
             printf '%s %s\n' "$([ "$(readlink -f "$SW_HOME/runtime-current" 2>/dev/null)" = "$(readlink -f "$d")" ] && echo '*' || echo ' ')" "$(basename "$d")"; done ;;
     install)   # swlinux runtime install [tarball]   (default: bundled tarball, else build from source)
-      local tb="${1:-$APP/runtime/$RT_NAME-x86_64.tar.xz}"
+      local tb="${1:-$APP/runtime/$RT_NAME-x86_64.tar.xz}"; [ -f "$tb" ] || tb="$(ls "$APP"/runtime/wine-*-x86_64.tar.xz 2>/dev/null | tail -1)"
       if [ -f "$tb" ]; then tar -C "$SW_HOME/runtimes" -xJf "$tb" || die "extract failed"; local n; n="$(tar -tJf "$tb" | head -1 | cut -d/ -f1)"
       else echo "no runtime tarball at $tb — building $RT_NAME from source (20-40 min)"; "$APP/scripts/build-runtime.sh" || die "runtime build failed"; local n="$RT_NAME"; fi
       "$0" runtime use "$n" ;;

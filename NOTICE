@@ -1,0 +1,7 @@
+SOLIDWORKS on Linux compatibility environment
+SPDX-License-Identifier: LGPL-2.1-or-later (see LICENSE)
+
+The Wine patches in patches/ are derivative works of Wine (LGPL-2.1-or-later). The bundled runtime is Wine +
+wine-staging + these patches; sources: runtime/SOURCES.md. Wine Gecko is MPL-2.0.
+SOLIDWORKS, eDrawings and related names are trademarks of Dassault Systèmes; this project is not affiliated with
+or endorsed by Dassault Systèmes, contains none of its software, and requires a valid SOLIDWORKS license.

@@ -18,7 +18,8 @@ LOG="$HERE/logs/install-extra-$NAME-$(date +%Y%m%d-%H%M%S).log"
 exec > >(tee -a "$LOG") 2>&1
 step() { printf '\n[%s] === %s ===\n' "$(date +%T)" "$*"; }
 
-x86_64-w64-mingw32-gcc -municode -O1 -o "$TOOLS/msisql.exe" "$HERE/tools/msisql.c" -lmsi
+if [ -f "$HERE/tools/bin/msisql.exe" ]; then cp "$HERE/tools/bin/msisql.exe" "$TOOLS/msisql.exe"   # prebuilt (release)
+else x86_64-w64-mingw32-gcc -municode -O1 -o "$TOOLS/msisql.exe" "$HERE/tools/msisql.c" -lmsi; fi
 SQL() { "$W" wine 'C:\swtools\msisql.exe' 'C:\swtools\extra.msi' "$@" 2>/dev/null | tr -d '\r'; }
 
 step "Patched copy: $(basename "$MSI")"

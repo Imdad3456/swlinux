@@ -2,5 +2,6 @@ logs/
 prefix/
 *.log
 *.err
+!tools/bin/*.exe
 secrets*
 .env
