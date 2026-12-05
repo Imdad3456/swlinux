@@ -34,3 +34,12 @@ add '{F7637CA4-2DAC-4129-84AF-F9AF2BFB0BF6}' "SOLIDWORKS Analysis Tools"   # sld
 # through Software\SolidWorks\Applications\<name> (written by the MSI) once their FollowParent sub-features
 # (TBData, FWProgramFiles, PNProgramFiles, ...) are installed — see install-sw-msi.sh. ScanTo3D registers itself.
 # Motion and Simulation are listed above because their Applications keys use [CMCLSID]/[CWCLSID] placeholders.
+
+# Heavy add-ins must not load at every SOLIDWORKS start (CAM shows prompts that block the UI and the API until
+# answered; Visualize/Costing/TolAnalyst cost startup time). Users enable them in Tools > Add-Ins when needed.
+# SOLIDWORKS rewrites this list on exit, so only change it while SOLIDWORKS is closed.
+for c in '{CCAC6208-0E19-6455-2022-2026CEB541FA}' '{8fc35696-5c94-4093-ab24-77641f0f507f}' \
+         '{C306A4E5-6CAB-4401-A6D1-76C48BA8987C}' '{EDC6832A-71BF-41F3-B1C9-38742EC78988}'; do
+  "$W" wine reg add "HKCU\\Software\\SolidWorks\\AddInsStartup\\$c" /ve /t REG_DWORD /d 0 /f >/dev/null
+done
+echo "startup add-ins: CAM, Visualize, Costing, TolAnalyst set to off (Tools > Add-Ins to enable)"

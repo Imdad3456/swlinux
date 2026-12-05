@@ -49,3 +49,22 @@
 - AMD BC-250 (Cyan Skillfish, gfx1013, radeonsi) — **no report** on AMD for 2026. RX 6900 XT worked for 2025.
 - 512 MB VRAM carveout (unified 12 GB available); SOLIDWORKS may warn on VRAM / unsupported card.
 - 14 GiB RAM vs. 16 GB recommended (15 GiB swap present).
+
+## Update 2026-12-05 (Phase 1 research)
+
+- **solidworks-wine** (ezeren76neptune): no commits after 2026-11-25 (6 total). Still a script set that binary-patches
+  private copies of 9 system-Wine files at first start (ntdll, wininet ×2, shell32, uxtheme, comctl32, win32u.so,
+  winex11.so, wineserver) inside bubblewrap; no packaged runtime, no installer, Fedora only.
+  Fixes there that this project does **not** carry yet (watch for these symptoms): number-box typing keeps one digit
+  (winex11 focus), PropertyManager group headers vanish (win32u HWND_TOPMOST child), blank check boxes (uxtheme
+  DrawThemeParentBackground), stuck tooltips, S-key bar black block (comctl32), KDE file dialog, "Loading registry"
+  stall (hostname → hosts), NVIDIA PRIME mode (several win32u patches + GL_KTX_buffer_region disabled).
+  In our install the user confirmed typing works; the others are unverified.
+- **Enhanced graphics performance**: unsolved upstream and in solidworks-wine — SOLIDWORKS issues GL calls with no
+  current context; documented workaround is to leave it off.
+- **EGL vs GLX**: GLX (UseEGL=N) recommended; EGL gave black views / X_CopyArea BadMatch hangs (NVIDIA).
+- **ntsync**: hidden for SOLIDWORKS there too (wineserver assert in get_server_inproc_sync under .NET/ngen).
+- **Bug 27403**: NEW, last comment 2026-08-08 — the WM_CAPTURECHANGED patch "will never go upstream" (breaks Windows
+  conformance tests); patches 1,3,4 of that series have an MR pending. → A pinned runtime is the only durable carrier.
+- Upstream status of our other patches (msi version saturation, msado15 Open(""), msdasql DSN, comctl32 HDM_LAYOUT,
+  wininet seek): no Bugzilla reports found; GitLab MR search blocked by a bot challenge (unverified).
