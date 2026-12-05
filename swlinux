@@ -291,7 +291,11 @@ cmd_uninstall() {
 
 cmd_selfinstall() {  # install this copy of swlinux into $SW_HOME/app and ~/.local/bin
   local dst="$SW_HOME/app/$VERSION"; mkdir -p "$dst" "$HOME/.local/bin"
-  [ "$APP" != "$dst" ] && { rm -rf "$dst"; mkdir -p "$dst"; cp -a "$APP"/. "$dst"/; rm -rf "$dst/.git"; }
+  if [ "$APP" != "$dst" ]; then
+    rm -rf "$dst"; mkdir -p "$dst"
+    if [ -d "$APP/.git" ]; then git -C "$APP" archive --format=tar HEAD | tar -C "$dst" -xf -   # tracked files only
+    else tar -C "$APP" --exclude=./logs --exclude=./.git -cf - . | tar -C "$dst" -xf -; fi
+  fi
   ln -sfn "$dst" "$SW_HOME/app/current"; ln -sfn "$SW_HOME/app/current/swlinux" "$HOME/.local/bin/swlinux"
   install -m 755 "$dst/scripts/sw-env.sh" "$SW_HOME/bin/sw-env.sh" 2>/dev/null || { mkdir -p "$SW_HOME/bin"; install -m 755 "$dst/scripts/sw-env.sh" "$SW_HOME/bin/sw-env.sh"; }
   echo "installed swlinux $VERSION -> ~/.local/bin/swlinux"
