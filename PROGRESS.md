@@ -90,3 +90,10 @@ Rules: never write serials, e-mails or tokens here or in committed logs. Each en
   Fix: pass the raw command line via a .bat; the serial is `%SW_SERIAL%` (cmd expands from env, never on disk).
   Also removed trailing backslashes from INSTALLDIR/TOOLBOXFOLDER.
 - Verified with a test MSI copy containing an abort custom action (type 19 at seq 1450): parses, runs to the abort.
+- Attempt 2 (.bat): **msiexec-exit=0** in 2 min, product registered ("SOLIDWORKS 2026 SP05.2"), serial key written,
+  6.9 GB on disk — but **no sldworks.exe**. It is in component `i386_SldworksExe` → feature `i386_SWFiles`
+  (child of i386_ProgramFiles → ProgramFiles → SolidWorks), never selected.
+- My closure bug: tested 0x4 as FollowParent (that is FavorAdvertise; FollowParent is 0x2). Windows also installs
+  UIDisallowAbsent (0x10, "required") children with their parent. New rule: selected + ancestors + recursive
+  0x10 children with Level>0 → 122 features (incl. i386_SWFiles; excludes optional PCB, i386_Treehouse).
+- Next: rerun install-sw-msi.sh (maintenance install adds the missing features).

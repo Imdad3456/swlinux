@@ -45,14 +45,15 @@ for ca in SWRegistration SldToolboxUpdater UpdateBrowserData WriteToolboxStandar
 done
 cp "$TOOLS/sw.msi" "$DATA/solidworks-wine.msi"
 
-step "Feature list (+ ancestors and FollowParent descendants; Wine's msi does not add them)"
+step "Feature list (+ ancestors and required descendants; Wine's msi does not add them)"
 FEAT="${SW_FEATURES:-$(grep -v '^#' "$HERE/config/features.txt" | paste -sd,)}"
-SQL "SELECT \`Feature\`,\`Feature_Parent\`,\`Attributes\` FROM \`Feature\`" 2>/dev/null | tr -d '\r' > "$TOOLS/features.tsv"
+SQL "SELECT \`Feature\`,\`Feature_Parent\`,\`Attributes\`,\`Level\` FROM \`Feature\`" 2>/dev/null | tr -d '\r' > "$TOOLS/features.tsv"
 ADDLOCAL="$(python3 -I - "$TOOLS/features.tsv" "$FEAT" <<'EOF'
 import sys
 rows = [l.rstrip('\n').split('\t') for l in open(sys.argv[1]) if l.strip()]
 parent = {r[0]: (r[1] if len(r) > 1 else '') for r in rows}
 attrs = {r[0]: int(r[2]) if len(r) > 2 and r[2].lstrip('-').isdigit() else 0 for r in rows}
+level = {r[0]: int(r[3]) if len(r) > 3 and r[3].lstrip('-').isdigit() else 1 for r in rows}
 children = {}
 for f, p in parent.items():
     children.setdefault(p, []).append(f)
@@ -60,16 +61,20 @@ want = [f for f in sys.argv[2].split(',') if f]
 missing = [f for f in want if f not in parent]
 if missing: print('unknown features: ' + ','.join(missing), file=sys.stderr)
 sel = set()
+# Windows installs a feature's UIDisallowAbsent (0x10, "required") children with it; Wine does not.
+# Optional children (no 0x10, e.g. PCB, Treehouse) are only installed when listed explicitly.
 def add_down(f):
     for c in children.get(f, []):
-        if attrs.get(c, 0) & 0x4 and c not in sel:   # msidbFeatureAttributesFollowParent
+        if attrs.get(c, 0) & 0x10 and level.get(c, 1) > 0 and c not in sel:
             sel.add(c); add_down(c)
 for f in want:
     if f not in parent: continue
-    sel.add(f); add_down(f)
+    sel.add(f)
     p = parent[f]
     while p:
         sel.add(p); p = parent.get(p, '')
+for f in list(sel):
+    add_down(f)
 print(','.join(sorted(sel)))
 EOF
 )"
@@ -114,5 +119,6 @@ iconv -f utf-16 -t utf-8 "$TOOLS/solidworks-msi.log" > "$HERE/logs/solidworks-ms
 python3 -I "$HERE/scripts/redact-log.py" "$HERE/logs/solidworks-msi.log" >/dev/null || true
 
 step "Result"
-ls -la "$INSTALLDIR_U/SLDWORKS.exe" 2>&1 || true
+EXE="$(find "$INSTALLDIR_U" -maxdepth 1 -iname sldworks.exe | head -1)"
+if [ -n "$EXE" ]; then echo "OK: $EXE"; else echo "MISSING: sldworks.exe (check feature list / logs/solidworks-msi.log)"; fi
 grep -aE 'Product: .*(completed|failed)|Installation (success|failed)|return value 3' "$HERE/logs/solidworks-msi.log" 2>/dev/null | tr -d '\r' | head -20 || true
