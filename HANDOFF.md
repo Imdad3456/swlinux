@@ -31,7 +31,7 @@ unless marked otherwise.
 ## Current state of the owner's install
 
 - Runtime **`wine-11.23-sw4`** (main prefix). After the switch Wine reported 11.23 Staging and SOLIDWORKS and
-  all five installed add-ons were registered. The owner has yet to reopen SOLIDWORKS on sw4.
+  all five installed add-ons were registered. The owner launched SOLIDWORKS and the running process loaded sw4 libraries.
   Rollback: `swlinux runtime use wine-11.23-sw4pre3`; full rollback: `swlinux backup restore 20261205-162803-pre-sw4-final`.
 - `sw4pre3` = the released `sw3` build + DLLs rebuilt from the same tree with patches **0007, 0008, 0009**
   (msdasql.dll, msado15.dll, win32u.so). It is an *interim* runtime, see task 1.
