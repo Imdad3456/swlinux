@@ -6,7 +6,7 @@ Performance vs. original setup: cold start 29 → 21 s, first part open 14.6 →
 Release `dist/solidworks-linux-0.9.0.tar.gz` (sha256 b34b7794…) rebuilt; installer integration test from the unpacked
 release 18/18; release self-installed (`~/.local/bin/swlinux`, menu entries point at `app/current`).
 
-**Rollback:** `swlinux runtime use wine-11.23-sw2` (or `sw1`), `swlinux backup restore 20261205-…-pre-sw3`,
+**Rollback:** `swlinux runtime use wine-11.23-sw2` (or `sw1`), `swlinux backup restore 20261205-122535-pre-sw3`,
 original pre-overnight state: `20261205-014654-original-working`, `swlinux backup list` shows all.
 
 **Needs you (GUI/manual):** eDrawings/Visualize appearance; double-click a .sldprt in the file manager while SOLIDWORKS
