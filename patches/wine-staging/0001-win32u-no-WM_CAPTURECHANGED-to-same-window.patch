@@ -1,0 +1,24 @@
+Subject: [PATCH] win32u: Don't send WM_CAPTURECHANGED when the capture window doesn't change.
+
+Based on Denis Bonnenfant's patch in https://bugs.winehq.org/show_bug.cgi?id=27403 (attachment 81447).
+SetCapture() on the window that already has capture sent it WM_CAPTURECHANGED(lParam=self); Windows
+doesn't. SOLIDWORKS' PropertyManager OK/green-check (subclassed BUTTON) then releases capture,
+BUTTON_BTNPRESSED is cleared before WM_LBUTTONUP and BN_CLICKED is never sent: features never finish.
+Applies on top of wine-staging (win32u.so is a unix library: deployed by bind mount in sw-env.sh).
+
+diff --git a/dlls/win32u/input.c b/dlls/win32u/input.c
+index d298ee0..eebced8 100644
+--- a/dlls/win32u/input.c
++++ b/dlls/win32u/input.c
+@@ -2011,7 +2011,10 @@ BOOL set_capture_window( HWND hwnd, UINT gui_flags, HWND *prev_ret )
+         if (hwnd)
+             NtUserNotifyWinEvent( EVENT_SYSTEM_CAPTURESTART, hwnd, OBJID_WINDOW, 0 );
+ 
+-        if (previous)
++        /* Windows doesn't send WM_CAPTURECHANGED when the capture stays with the same window.
++         * SOLIDWORKS' PropertyManager buttons release capture on it and lose BN_CLICKED
++         * (bug 27403, patch by Denis Bonnenfant). */
++        if (previous && previous != hwnd)
+             send_message( previous, WM_CAPTURECHANGED, 0, (LPARAM)hwnd );
+ 
+         if (prev_ret) *prev_ret = previous;

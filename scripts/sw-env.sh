@@ -27,4 +27,17 @@ fi
 NOSYNC="$SW_STATE/.no-ntsync"
 [ -e "$NOSYNC" ] || { : > "$NOSYNC"; chmod 000 "$NOSYNC"; }
 
-exec bwrap --dev-bind / / --bind "$NOSYNC" /dev/ntsync --die-with-parent -- "$@"
+# Patched unix-side libraries (scripts/build-wine-patches.sh), bind-mounted over the system copies
+# inside this namespace only. Skipped if the system file changed since the build (Wine update).
+BINDS=()
+for so in "$SW_STATE"/so/*.so; do
+  [ -f "$so" ] || continue
+  sys="/usr/lib/wine/x86_64-unix/$(basename "$so")"
+  if [ -f "$sys" ] && [ "$(sha256sum "$sys" | cut -d' ' -f1)" = "$(cat "$so.base-sha256" 2>/dev/null)" ]; then
+    BINDS+=(--ro-bind "$so" "$sys")
+  else
+    echo "sw-env: system $(basename "$so") changed since the patched build; run scripts/build-wine-patches.sh" >&2
+  fi
+done
+
+exec bwrap --dev-bind / / --bind "$NOSYNC" /dev/ntsync "${BINDS[@]}" --die-with-parent -- "$@"

@@ -127,3 +127,16 @@ Rules: never write serials, e-mails or tokens here or in committed logs. Each en
 - [ ] Rotate/zoom smoothness, no black viewport; check Tools > Options > Performance
 - [ ] Simulation add-in loads
 - [ ] Restart SOLIDWORKS (license persists, no reactivation)
+
+## 2026-12-04 — Session 1g: PropertyManager OK button (extrude never finishes)
+
+- User: rectangle sketched, Extrude → "stuck but responsive". SLDWORKS 0% CPU in all threads → waiting on UI, not computing.
+- Known: Wine bug 27403 (dup 58668). SetCapture() on the window that already owns capture → Wine sends
+  WM_CAPTURECHANGED(self); SOLIDWORKS' subclassed BUTTON releases capture, BN_CLICKED lost. Denis Bonnenfant's
+  patch (attachment 81447): `if (previous && previous != hwnd)` in win32u set_capture_window(). Not upstreamable
+  as-is (breaks Wine's own Windows-behaviour tests, per Denis), so it is a SOLIDWORKS-only workaround.
+- win32u.so is a **unix** library → can't use DLL overrides. Built it from wine 11.23 + wine-staging v11.23
+  (patchinstall --all) + `patches/wine-staging/0001-...` with freetype/fontconfig (matches Arch: same 507 exports,
+  same NEEDED libs). Bind-mounted read-only over /usr/lib/wine/x86_64-unix/win32u.so in sw-env.sh's bwrap only,
+  guarded by the system file's sha256 at build time.
+- Pending: user restarts SOLIDWORKS and retests Extrude OK.

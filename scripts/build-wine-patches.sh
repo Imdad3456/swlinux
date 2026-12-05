@@ -32,6 +32,28 @@ if [ "${SW_DEPLOY_ONLY:-0}" != 1 ]; then
     dlls/comctl32_v6/x86_64-windows/comctl32_v6.dll > "$SRC/build/make.log"
 fi
 
+# Unix-side libraries (win32u.so) must match the installed wine-staging build exactly, so they are
+# built from wine + the wine-staging patch set + patches/wine-staging/*, and bind-mounted by sw-env.sh.
+if [ "${SW_DEPLOY_ONLY:-0}" != 1 ] && ls "$HERE"/patches/wine-staging/*.patch >/dev/null 2>&1; then
+  wine --version | grep -q Staging || { echo "system Wine is not wine-staging; skipping unix patches" >&2; }
+  [ -d "$SRC/wine-staging/.git" ] || git clone -q --depth 1 --branch "v$VER" https://gitlab.winehq.org/wine/wine-staging.git "$SRC/wine-staging"
+  if [ ! -d "$SRC/wine-stg" ]; then
+    git -C "$SRC/wine" worktree add -q --detach ../wine-stg HEAD
+    (cd "$SRC/wine-stg" && git checkout -q -- . && python3 ../wine-staging/staging/patchinstall.py --destdir=. --all >/dev/null \
+      && git add -A >/dev/null && git -c user.name=build -c user.email=build@localhost commit -q -m "wine-staging v$VER")
+  fi
+  (cd "$SRC/wine-stg" && git checkout -q -- . && for p in "$HERE"/patches/wine-staging/*.patch; do echo "apply (staging) $(basename "$p")"; git apply "$p"; done)
+  mkdir -p "$SRC/build-stg"
+  [ -f "$SRC/build-stg/Makefile" ] || (cd "$SRC/build-stg" && ../wine-stg/configure --enable-archs=i386,x86_64 --disable-tests > configure.log)
+  make -C "$SRC/build-stg" -j"$(nproc)" dlls/win32u/win32u.so > "$SRC/build-stg/make.log"
+  mkdir -p "$(dirname "$PREFIX")/so"
+  SO="$(dirname "$PREFIX")/so/win32u.so"
+  strip -o "$SO" "$SRC/build-stg/dlls/win32u/win32u.so"
+  diff <(nm -D --defined-only /usr/lib/wine/x86_64-unix/win32u.so | awk '{print $3}' | sort) \
+       <(nm -D --defined-only "$SO" | awk '{print $3}' | sort) >/dev/null || { echo "win32u.so exports differ from system; not using it" >&2; rm -f "$SO"; }
+  [ -f "$SO" ] && sha256sum /usr/lib/wine/x86_64-unix/win32u.so | cut -d' ' -f1 > "$SO.base-sha256" && echo "built patched win32u.so (bind-mounted by sw-env.sh)"
+fi
+
 # Copy out and clear the "Wine builtin DLL" marker (DOS stub, offset 0x40), otherwise the
 # loader treats the file as builtin and substitutes the unpatched system copy.
 unbuiltin() {
