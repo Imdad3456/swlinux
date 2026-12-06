@@ -1,0 +1,31 @@
+diff --git a/dlls/comctl32_v6/button.c b/dlls/comctl32_v6/button.c
+index efeb731..e382079 100644
+--- a/dlls/comctl32_v6/button.c
++++ b/dlls/comctl32_v6/button.c
+@@ -2804,6 +2804,8 @@ static void CB_ThemedPaint(HTHEME theme, const BUTTON_INFO *infoPtr, HDC hDC, in
+     SIZE box_size;
+     HRGN region;
+     HRESULT hr;
++    HDC background_dc;
++    HPAINTBUFFER background;
+ 
+     if (dwStyle & BS_PUSHLIKE)
+     {
+@@ -2858,7 +2860,16 @@ static void CB_ThemedPaint(HTHEME theme, const BUTTON_INFO *infoPtr, HDC hDC, in
+     cdrf = SendMessageW(parent, WM_NOTIFY, nmcd.hdr.idFrom, (LPARAM)&nmcd);
+     if (cdrf & CDRF_SKIPDEFAULT) goto cleanup;
+ 
+-    DrawThemeParentBackground(infoPtr->hwnd, hDC, NULL);
++    /* A parent's WM_PRINTCLIENT handler can invalidate the button's DC state.
++     * Paint into a separate DC so the following background and label drawing can still use hDC. */
++    background = BeginBufferedPaint(hDC, &client_rect, BPBF_COMPATIBLEBITMAP, NULL, &background_dc);
++    if (background)
++    {
++        BitBlt(background_dc, 0, 0, client_rect.right, client_rect.bottom, hDC, 0, 0, SRCCOPY);
++        DrawThemeParentBackground(infoPtr->hwnd, background_dc, NULL);
++        EndBufferedPaint(background, TRUE);
++    }
++    else DrawThemeParentBackground(infoPtr->hwnd, hDC, NULL);
+     /* Tests show that the brush from WM_CTLCOLORSTATIC is used for filling background after a
+      * DrawThemeParentBackground() call */
+     brush = (HBRUSH)SendMessageW(parent, WM_CTLCOLORSTATIC, (WPARAM)hDC, (LPARAM)infoPtr->hwnd);

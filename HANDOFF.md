@@ -221,3 +221,18 @@ only; it may use SQLOLEDB/MSOLEDBSQL native providers which Wine does not have -
 - Pitfalls: see top of this file; never `wineserver -k` the main prefix while SOLIDWORKS runs (use
   `wineboot --shutdown`); don't edit scripts that a running job executes; `grep` into files buffers - avoid pipes
   when waiting for "READY" lines.
+
+## Codex follow-up — modern theme and Radeon shadow repro
+
+- On prefix-rt2 with ThemeActive=1, SaveDC/RestoreDC alone and an explicit client clip still left
+  the Fillet controls blank. Suppressing only the parent's WM_PRINTCLIENT made them visible.
+  Suppressing only WM_ERASEBKGND did not. Instrumentation also showed RestoreDC failing after
+  parent's drawing in six cases, so restoring the original button DC was insufficient.
+- Patch 0012 buffers the parent's painting in comctl32_v6's themed checkbox/radio paint path.
+  This preserves both background paint messages and keeps the button's own drawing on its
+  original DC. Both architectures built. On the hidden clone, Fillet showed the selection toolbar
+  and tangent propagation checkboxes, all three preview radio buttons, and Multi Radius Fillet.
+- Clean sw6 rebuild includes patch 0012. The main runtime is still sw6pre with the classic theme workaround.
+- Gamescope's headless backend exposes the real Radeon renderer to a separate Wine clone.
+  The SOLIDWORKS API toggled Shadows In Shaded Mode successfully on that clone. Capture the
+  compositor output via its PipeWire stream, because X11 root capture on this backend is blank.
