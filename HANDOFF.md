@@ -232,7 +232,20 @@ only; it may use SQLOLEDB/MSOLEDBSQL native providers which Wine does not have -
   This preserves both background paint messages and keeps the button's own drawing on its
   original DC. Both architectures built. On the hidden clone, Fillet showed the selection toolbar
   and tangent propagation checkboxes, all three preview radio buttons, and Multi Radius Fillet.
-- Clean sw6 rebuild includes patch 0012. The main runtime is still sw6pre with the classic theme workaround.
+- Clean `wine-11.23-sw6` built and deployed on the main prefix with ThemeActive=1. The clone passed core
+  11/11, features 7/7 (+3 intentional skips), add-ins 11/11, CAM with a part open, and ADO/ODBC 47/47.
+  The clean build also displayed the modern Fillet controls, and clicking Partial preview drew the
+  preview in the viewport. Unpacked release installer checks passed 18/18. Archives and checksums:
+  `$SW_HOME/dist/sw6/`. Main backup: `20261205-193237-pre-sw6-final`. Rolled-out runtime and registrations
+  verified. Rolling back to sw6pre also requires reapplying the classic ThemeActive=0 workaround.
+  The regular clone exercised actual add-in loads. On prefix-rt2, CAM, Toolbox Library and FeatureWorks
+  report AlreadyLoaded with both the old and new runtime.
 - Gamescope's headless backend exposes the real Radeon renderer to a separate Wine clone.
   The SOLIDWORKS API toggled Shadows In Shaded Mode successfully on that clone. Capture the
   compositor output via its PipeWire stream, because X11 root capture on this backend is blank.
+  Shadows on/off showed a soft shadow under the test part and assembly. The owner's smear was not
+  reproduced. RealView stayed off when requested by the API on the test setup.
+- Electrical: owner installed Podman. A separate VFS store avoided the Btrfs/overlay error; the SQL Server
+  2022 image downloaded, but pasta failed because the running kernel's tun module is absent from disk.
+  The provided SQL setup script now uses host networking with an explicit 127.0.0.1 bind and verifies
+  the listener. No SQL Server readiness or Electrical install has been verified yet.
