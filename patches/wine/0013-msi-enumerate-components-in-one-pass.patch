@@ -1,0 +1,328 @@
+Subject: [PATCH] msi: Enumerate components in one pass in MsiEnumComponentsEx.
+
+MsiEnumComponents(Ex) is called with index 0, 1, 2, ... and walked the UserData registry from the
+start for every index, so enumerating n components cost O(n^2) registry round trips. The SOLIDWORKS
+Installation Manager enumerates all ~32000 components of a SOLIDWORKS install while "Detecting client
+installations"; that step took about 2.5 hours. Collect the list once when index 0 is requested and
+serve later indices from it (rebuilt when the caller's user SID or context changes). Order, contexts,
+SID buffer handling (ERROR_MORE_DATA) and the sequential-index rule are unchanged. 32196 components:
+~1.7 h -> 0.33 s.
+
+--- a/dlls/msi/registry.c
++++ b/dlls/msi/registry.c
+@@ -1148,162 +1148,150 @@
+     return r;
+ }
+ 
+-static UINT fetch_machine_component( DWORD ctx, DWORD index, DWORD *idx, WCHAR guid[39],
+-                                     MSIINSTALLCONTEXT *installed_ctx, LPWSTR sid, LPDWORD sid_len )
++/* MsiEnumComponentsEx is called with index 0, 1, 2, ... and used to walk the registry from the start
++ * for every index, which is quadratic: with the ~32000 components of a SOLIDWORKS install, one
++ * enumeration took hours. The list is now collected once, when index 0 is requested, and later
++ * indices are served from it. */
++struct component_entry
+ {
+-    UINT r = ERROR_SUCCESS;
+-    WCHAR component[SQUASHED_GUID_SIZE];
+-    DWORD i = 0, len_component;
+-    REGSAM access = KEY_ENUMERATE_SUB_KEYS | KEY_WOW64_64KEY;
+-    HKEY key_components;
++    WCHAR squashed[SQUASHED_GUID_SIZE];
++    WCHAR sid[128];
++    MSIINSTALLCONTEXT ctx;
++};
+ 
+-    if (RegOpenKeyExW( HKEY_LOCAL_MACHINE,
+-                       L"Software\\Microsoft\\Windows\\CurrentVersion\\Installer\\UserData\\S-1-5-18\\Components",
+-                       0, access, &key_components ))
+-        return ERROR_NO_MORE_ITEMS;
++static struct
++{
++    WCHAR *user_sid;  /* as passed by the caller, NULL = current user */
++    DWORD ctx;
++    BOOL valid;
++    struct component_entry *items;
++    DWORD count, size;
++} component_cache;
++
++static SRWLOCK component_cache_lock = SRWLOCK_INIT;
+ 
+-    len_component = ARRAY_SIZE( component );
+-    while (!RegEnumKeyExW( key_components, i, component, &len_component, NULL, NULL, NULL, NULL ))
++static BOOL add_component_entry( const WCHAR *squashed, const WCHAR *sid, MSIINSTALLCONTEXT ctx )
++{
++    struct component_entry *entry;
++
++    if (component_cache.count == component_cache.size)
+     {
+-        if (*idx == index) goto found;
+-        (*idx)++;
+-        len_component = ARRAY_SIZE( component );
+-        i++;
+-    }
+-    RegCloseKey( key_components );
+-    return ERROR_NO_MORE_ITEMS;
++        DWORD size = component_cache.size ? component_cache.size * 2 : 1024;
++        struct component_entry *items = realloc( component_cache.items, size * sizeof(*items) );
++        if (!items) return FALSE;
++        component_cache.items = items;
++        component_cache.size = size;
++    }
++    entry = &component_cache.items[component_cache.count++];
++    lstrcpynW( entry->squashed, squashed, ARRAY_SIZE(entry->squashed) );
++    lstrcpynW( entry->sid, sid, ARRAY_SIZE(entry->sid) );
++    entry->ctx = ctx;
++    return TRUE;
++}
++
++static BOOL collect_components( HKEY key, const WCHAR *sid, MSIINSTALLCONTEXT ctx )
++{
++    WCHAR component[SQUASHED_GUID_SIZE];
++    DWORD i = 0, len = ARRAY_SIZE( component );
+ 
+-found:
+-    if (sid_len)
++    while (!RegEnumKeyExW( key, i, component, &len, NULL, NULL, NULL, NULL ))
+     {
+-        if (*sid_len < 1)
+-        {
+-            *sid_len = 1;
+-            r = ERROR_MORE_DATA;
+-        }
+-        else if (sid)
+-        {
+-            *sid_len = 0;
+-            sid[0] = 0;
+-        }
++        if (!add_component_entry( component, sid, ctx )) return FALSE;
++        len = ARRAY_SIZE( component );
++        i++;
+     }
+-    if (guid) unsquash_guid( component, guid );
+-    if (installed_ctx) *installed_ctx = MSIINSTALLCONTEXT_MACHINE;
+-    RegCloseKey( key_components );
+-    return r;
++    return TRUE;
+ }
+ 
+-static UINT fetch_user_component( const WCHAR *usersid, DWORD ctx, DWORD index, DWORD *idx,
+-                                  WCHAR guid[39], MSIINSTALLCONTEXT *installed_ctx, LPWSTR sid,
+-                                  LPDWORD sid_len )
++static BOOL collect_user_components( const WCHAR *usersid )
+ {
+-    UINT r = ERROR_SUCCESS;
+-    WCHAR path[MAX_PATH], component[SQUASHED_GUID_SIZE], user[128];
+-    DWORD i = 0, j = 0, len_component, len_user;
++    WCHAR path[MAX_PATH], user[128];
++    DWORD i = 0, len_user;
+     REGSAM access = KEY_ENUMERATE_SUB_KEYS | KEY_WOW64_64KEY;
+     HKEY key_users, key_components;
+-
+-    if (ctx == MSIINSTALLCONTEXT_USERMANAGED) /* FIXME: where to find these? */
+-        return ERROR_NO_MORE_ITEMS;
++    BOOL ret = TRUE;
+ 
+     if (RegOpenKeyExW( HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\Installer\\UserData",
+-                       0, access, &key_users )) return ERROR_NO_MORE_ITEMS;
++                       0, access, &key_users )) return TRUE;
+ 
+     len_user = ARRAY_SIZE( user );
+-    while (!RegEnumKeyExW( key_users, i, user, &len_user, NULL, NULL, NULL, NULL ))
++    while (ret && !RegEnumKeyExW( key_users, i, user, &len_user, NULL, NULL, NULL, NULL ))
+     {
+-        if ((wcscmp( usersid, L"S-1-1-0" ) && wcscmp( usersid, user )) ||
+-            !wcscmp( L"S-1-5-18", user ))
++        if (!(wcscmp( usersid, L"S-1-1-0" ) && wcscmp( usersid, user )) && wcscmp( L"S-1-5-18", user ))
+         {
+-            i++;
+-            len_user = ARRAY_SIZE( user );
+-            continue;
++            lstrcpyW( path, user );
++            lstrcatW( path, L"\\Components" );
++            if (!RegOpenKeyExW( key_users, path, 0, access, &key_components ))
++            {
++                ret = collect_components( key_components, user, MSIINSTALLCONTEXT_USERUNMANAGED );
++                RegCloseKey( key_components );
++            }
+         }
+-        lstrcpyW( path, user );
+-        lstrcatW( path, L"\\Components" );
+-        if (RegOpenKeyExW( key_users, path, 0, access, &key_components ))
+-        {
+-            i++;
+-            len_user = ARRAY_SIZE( user );
+-            continue;
+-        }
+-        len_component = ARRAY_SIZE( component );
+-        while (!RegEnumKeyExW( key_components, j, component, &len_component, NULL, NULL, NULL, NULL ))
+-        {
+-            if (*idx == index) goto found;
+-            (*idx)++;
+-            len_component = ARRAY_SIZE( component );
+-            j++;
+-        }
+-        RegCloseKey( key_components );
+         len_user = ARRAY_SIZE( user );
+         i++;
+     }
+     RegCloseKey( key_users );
+-    return ERROR_NO_MORE_ITEMS;
++    return ret;
++}
+ 
+-found:
+-    if (sid_len)
+-    {
+-        if (*sid_len < len_user + 1)
+-        {
+-            *sid_len = len_user + 1;
+-            r = ERROR_MORE_DATA;
+-        }
+-        else if (sid)
+-        {
+-            *sid_len = len_user;
+-            lstrcpyW( sid, user );
+-        }
+-    }
+-    if (guid) unsquash_guid( component, guid );
+-    if (installed_ctx) *installed_ctx = ctx;
++static BOOL collect_machine_components( void )
++{
++    REGSAM access = KEY_ENUMERATE_SUB_KEYS | KEY_WOW64_64KEY;
++    HKEY key_components;
++    BOOL ret;
++
++    if (RegOpenKeyExW( HKEY_LOCAL_MACHINE,
++                       L"Software\\Microsoft\\Windows\\CurrentVersion\\Installer\\UserData\\S-1-5-18\\Components",
++                       0, access, &key_components ))
++        return TRUE;
++    ret = collect_components( key_components, L"", MSIINSTALLCONTEXT_MACHINE );
+     RegCloseKey( key_components );
+-    RegCloseKey( key_users );
+-    return r;
++    return ret;
+ }
+ 
+-static UINT enum_components( const WCHAR *usersid, DWORD ctx, DWORD index, DWORD *idx, WCHAR guid[39],
+-                             MSIINSTALLCONTEXT *installed_ctx, LPWSTR sid, LPDWORD sid_len )
++/* called with component_cache_lock held */
++static UINT build_component_cache( const WCHAR *user_sid, DWORD ctx )
+ {
+-    UINT r = ERROR_NO_MORE_ITEMS;
+     WCHAR *user = NULL;
++    const WCHAR *usersid = user_sid;
++    BOOL ret = TRUE;
++
++    free( component_cache.user_sid );
++    component_cache.user_sid = NULL;
++    component_cache.valid = FALSE;
++    component_cache.count = 0;
+ 
+     if (!usersid)
+     {
+         usersid = user = get_user_sid();
+         if (!user) return ERROR_FUNCTION_FAILED;
+     }
+-    if (ctx & MSIINSTALLCONTEXT_USERMANAGED)
+-    {
+-        r = fetch_user_component( usersid, MSIINSTALLCONTEXT_USERMANAGED, index, idx, guid,
+-                                  installed_ctx, sid, sid_len );
+-        if (r != ERROR_NO_MORE_ITEMS) goto done;
+-    }
+-    if (ctx & MSIINSTALLCONTEXT_USERUNMANAGED)
+-    {
+-        r = fetch_user_component( usersid, MSIINSTALLCONTEXT_USERUNMANAGED, index, idx, guid,
+-                                  installed_ctx, sid, sid_len );
+-        if (r != ERROR_NO_MORE_ITEMS) goto done;
+-    }
+-    if (ctx & MSIINSTALLCONTEXT_MACHINE)
+-    {
+-        r = fetch_machine_component( MSIINSTALLCONTEXT_MACHINE, index, idx, guid, installed_ctx,
+-                                     sid, sid_len );
+-        if (r != ERROR_NO_MORE_ITEMS) goto done;
+-    }
+-
+-done:
++    /* MSIINSTALLCONTEXT_USERMANAGED: FIXME: where to find these? */
++    if (ctx & MSIINSTALLCONTEXT_USERUNMANAGED) ret = collect_user_components( usersid );
++    if (ret && (ctx & MSIINSTALLCONTEXT_MACHINE)) ret = collect_machine_components();
+     LocalFree( user );
+-    return r;
++    if (!ret) return ERROR_OUTOFMEMORY;
++
++    if (user_sid && !(component_cache.user_sid = wcsdup( user_sid ))) return ERROR_OUTOFMEMORY;
++    component_cache.ctx = ctx;
++    component_cache.valid = TRUE;
++    return ERROR_SUCCESS;
++}
++
++static BOOL component_cache_matches( const WCHAR *user_sid, DWORD ctx )
++{
++    if (!component_cache.valid || component_cache.ctx != ctx) return FALSE;
++    if (!user_sid || !component_cache.user_sid) return !user_sid && !component_cache.user_sid;
++    return !wcscmp( user_sid, component_cache.user_sid );
+ }
+ 
+ UINT WINAPI MsiEnumComponentsExW( const WCHAR *user_sid, DWORD ctx, DWORD index, WCHAR guid[39],
+                                   MSIINSTALLCONTEXT *installed_ctx, WCHAR *sid, DWORD *sid_len )
+ {
+-    UINT r;
+-    DWORD idx = 0;
++    UINT r = ERROR_SUCCESS;
+     static DWORD last_index;
++    const struct component_entry *entry;
++    DWORD len;
+ 
+     TRACE( "%s, %#lx, %lu, %p, %p, %p, %p\n", debugstr_w(user_sid), ctx, index, guid, installed_ctx,
+           sid, sid_len );
+@@ -1311,17 +1299,48 @@
+     if ((sid && !sid_len) || !ctx || (user_sid && ctx == MSIINSTALLCONTEXT_MACHINE))
+         return ERROR_INVALID_PARAMETER;
+ 
++    AcquireSRWLockExclusive( &component_cache_lock );
++
+     if (index && index - last_index != 1)
++    {
++        ReleaseSRWLockExclusive( &component_cache_lock );
+         return ERROR_INVALID_PARAMETER;
+-
++    }
+     if (!index) last_index = 0;
+ 
+-    r = enum_components( user_sid, ctx, index, &idx, guid, installed_ctx, sid, sid_len );
++    if (!index || !component_cache_matches( user_sid, ctx ))
++        r = build_component_cache( user_sid, ctx );
++
++    if (r == ERROR_SUCCESS && index >= component_cache.count)
++        r = ERROR_NO_MORE_ITEMS;
++
++    if (r == ERROR_SUCCESS)
++    {
++        entry = &component_cache.items[index];
++        len = lstrlenW( entry->sid );
++        if (sid_len)
++        {
++            if (*sid_len < len + 1)
++            {
++                *sid_len = len + 1;
++                r = ERROR_MORE_DATA;
++            }
++            else if (sid)
++            {
++                *sid_len = len;
++                lstrcpyW( sid, entry->sid );
++            }
++        }
++        if (guid) unsquash_guid( entry->squashed, guid );
++        if (installed_ctx) *installed_ctx = entry->ctx;
++    }
++
+     if (r == ERROR_SUCCESS)
+         last_index = index;
+     else
+         last_index = 0;
+ 
++    ReleaseSRWLockExclusive( &component_cache_lock );
+     return r;
+ }
+ 

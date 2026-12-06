@@ -249,3 +249,19 @@ only; it may use SQLOLEDB/MSOLEDBSQL native providers which Wine does not have -
   2022 image downloaded, but pasta failed because the running kernel's tun module is absent from disk.
   The provided SQL setup script now uses host networking with an explicit 127.0.0.1 bind and verifies
   the listener. No SQL Server readiness or Electrical install has been verified yet.
+
+## 2026-12-06 — Installation Manager "Detecting client installations" took hours (patch 0013)
+
+- Cause: Wine's `MsiEnumComponentsEx` re-walked the UserData registry from index 0 for every index (O(n^2)).
+  sldIM enumerates all components (prefix-rt2: 32196 = 11106 machine + 21090 user); the previous run spent
+  20:17 -> 22:47 in that step. `tests/msienum/msienum.exe`: first 3000 entries 54 s on sw6 (~1.7 h for all).
+- Fix: patch 0013 collects the list once at index 0. Patched runtime: 0.33 s for all 32196, first 3000 GUIDs
+  identical in order to sw6, per-context counts match system.reg, `msienum.exe check` OK (ERROR_MORE_DATA sid
+  size, skipped index -> ERROR_INVALID_PARAMETER, machine+sid invalid).
+- Interim runtime `wine-11.23-sw7pre` = sw6 + msi.dll from 0013. Used only on prefix-rt (Electrical test);
+  main prefix still sw6. Next from-source build: `RUNTIME_REV=7` with 0001-0013.
+- Electrical on prefix-rt: first attempt let sldIM install SQL Server Express inside Wine -> "Specified cast is
+  not valid" (SQL setup summary exit -2068774911). MSOLEDBSQL 19 installed fine. Retry choosing "existing SQL
+  Server instance" = the podman SQL Server for Linux on 127.0.0.1,1433 (container
+  `swlinux-electrical-sql-loopback`, podman `--root $SW_HOME/electrical-containers`).
+- Note: the IM's `Installation Logs` folder contains a file whose name embeds the serial. Never copy it.
