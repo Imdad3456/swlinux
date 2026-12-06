@@ -25,7 +25,7 @@ Or start **SOLIDWORKS Linux Setup** from the application menu for the graphical 
 
 | Layer | What |
 |---|---|
-| Runtime | `wine-11.23-sw4`: Wine 11.23 + wine-staging + 10 patches below + glibc-2.35 compatibility shim, built by `scripts/build-runtime.sh`, kept per version under `runtimes/`, switchable without reinstalling SOLIDWORKS |
+| Runtime | `wine-11.23-sw6`: Wine 11.23 + wine-staging + 13 patches below + glibc-2.35 compatibility shim, built by `scripts/build-runtime.sh`, kept per version under `runtimes/`, switchable without reinstalling SOLIDWORKS |
 | Wrapper | `scripts/sw-env.sh`: isolated prefix, settings, GPU selection, bubblewrap namespace hiding `/dev/ntsync` |
 | Prefix | Windows 11, .NET 4.8, VC++ native, fonts, WebView2 (Installation Manager UI), registry fixes (`scripts/setup-prefix.sh`) |
 | Install | Installation Manager for serial/products/prerequisites, then direct MSI install with Wine workarounds (`scripts/install-sw-msi.sh`, `install-extra-msi.sh`) |
@@ -42,7 +42,10 @@ Or start **SOLIDWORKS Linux Setup** from the application menu for the graphical 
 7. **msdasql** — implement rowsets, accessors and row retrieval for CAM; initialize command properties and free statement handles.
 8. **msado15** — implement CAM's ADO command, parameter and transaction paths and preserve ownership of by-reference values.
 9. **win32u** — keep maximized resizable custom-frame windows out of fullscreen mode.
-10. **win32u** (staging) — no `WM_CAPTURECHANGED` to the window keeping capture (PropertyManager OK button; bug 27403).
+10. **server/win32u** — cache window-tree queries until the window tree changes.
+11. **win32u** — read back OpenGL memory DCs with the destination bit depth and preserve pixel-store settings.
+12. **comctl32 v6** — buffer the parent background paint for themed checkboxes and radio buttons.
+13. **win32u** (staging) — no `WM_CAPTURECHANGED` to the window keeping capture (PropertyManager OK button; bug 27403).
 
 ## Commands
 

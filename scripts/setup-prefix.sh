@@ -59,9 +59,6 @@ step "Re-assert Windows 11 (dotnet48 may reset the version)"
 
 step "Graphics / UI registry"
 reg 'HKCU\Software\Wine\X11 Driver' /v UseEGL /t REG_SZ /d N
-# Wine's built-in visual style (aero.msstyles) draws SOLIDWORKS' checkboxes and radio buttons blank
-# (e.g. Fillet: Tangent propagation, Full/Partial/No preview). Classic controls render correctly.
-reg 'HKCU\Software\Microsoft\Windows\CurrentVersion\ThemeManager' /v ThemeActive /t REG_SZ /d 0
 reg 'HKCU\Software\Wine\WineDbg' /v ShowCrashDialog /t REG_DWORD /d 0
 for f in "Segoe UI" "Segoe UI Semibold" "Segoe UI Light" "Segoe UI Semilight" "Segoe UI Bold" "Segoe UI Historic"; do
   reg 'HKCU\Software\Wine\Fonts\Replacements' /v "$f" /t REG_SZ /d "Noto Sans"
